@@ -94,7 +94,7 @@ extension:
   - mise exec -- which cargo
 
 e2e-lint:
-  image: rust:${RUST_VERSION}-bookworm
+  image: rust:bookworm
   rules:
     - !reference [.rules_automatic]
   variables:
@@ -141,7 +141,7 @@ e2e-lint:
 # Fast static Rust & TypeScript verification via `unsloppy` (built once per UNSLOPPY_VERSION and cached).
 unsloppy:
   stage: test
-  image: rust:${RUST_VERSION}-bookworm
+  image: rust:bookworm
   rules:
     - !reference [.rules_automatic]
   cache:
