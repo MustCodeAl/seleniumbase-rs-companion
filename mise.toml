@@ -11,8 +11,8 @@ bun = "latest"
 node = "lts"
 # The e2e crate depends on seleniumbase-rs and seleniumbase-rs-stealth.
 # Plain tool versions (no `[env]`, no `components` table) so mise needs no trust prompt.
-rust = "1.100"
-cargo-nextest = "0.9"
+rust = "1.101"
+cargo-nextest = "latest"
 
 [tasks.build]
 description = "Build dist/chrome and dist/firefox, and a zip of each"
