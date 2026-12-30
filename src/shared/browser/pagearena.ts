@@ -2,7 +2,7 @@
 // Prunes bloated HTML into clean, semantic Markdown for LLM consumption,
 // and calculates exact token savings compared to raw HTML.
 
-export interface PageArenaSummary {
+interface PageArenaSummary {
   rawBytes: number;
   rawTokens: number;
   markdownBytes: number;
@@ -20,7 +20,7 @@ export interface PageArenaResult extends PageArenaSummary {
 /**
  * Computes exact UTF-8 byte length of a JS string without allocating a Uint8Array copy.
  */
-export function utf8ByteLength(text: string): number {
+function utf8ByteLength(text: string): number {
   let bytes = 0;
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);

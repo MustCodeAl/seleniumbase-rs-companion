@@ -23,12 +23,6 @@ export interface ConvertResult {
   output: ExportedFile;
 }
 
-export interface ParsedScript {
-  title: string;
-  steps: Step[];
-  warnings: string[];
-}
-
 export const SOURCE_FORMATS: readonly { id: SourceFormat; label: string }[] = [
   { id: "auto", label: "Auto-detect" },
   { id: "selenium-ide", label: "Selenium IDE (.side JSON)" },

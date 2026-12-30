@@ -32,8 +32,6 @@
 import { isRecord } from "./guards.ts";
 import { type Candidate, type SelectorSyntax, selectorSyntax } from "./selectors.ts";
 
-export { selectorSyntax };
-
 /** Every type of step, in the order the model above lists them. */
 const STEP_TYPE_LIST = [
   "navigate", "click", "doubleClick", "rightClick", "hover", "change", "setValue", "select", "check",

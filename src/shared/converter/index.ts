@@ -13,7 +13,6 @@ export {
   type ConvertOptions,
   type ConvertResult,
   type DetectedFormat,
-  type ParsedScript,
   type SourceFormat,
   type TargetFormat,
 } from "./types.ts";

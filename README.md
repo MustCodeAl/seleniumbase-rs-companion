@@ -112,7 +112,7 @@ src/
     selector/              selector-core.js (shared selector helpers mirrored from seleniumbase-rs)
     wasm/                  loader.ts, converter_wasm.js, converter_wasm_bytes.json
     bridge.ts              endpoint URL / native host validation and bridge configuration types
-    browser/               api.ts, dom.ts, clipboard.ts, pagearena.ts, prefs.ts, streamer.ts
+    browser/               api.ts, dom.ts, clipboard.ts, pagearena.ts, streamer.ts
     fingerprint/           fingerprint.ts (API v2 JSON), fingerprint-file.ts (validate & compare), diagnostics.ts, rust-context.ts
     rust.ts                rustStr() and friends: everything recorded goes into Rust through these
     calls.ts, protocol.ts, download.ts, pickview.ts, guards.ts

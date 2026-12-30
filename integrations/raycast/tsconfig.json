@@ -12,8 +12,8 @@
     "types": [
       "node"
     ],
-    "module": "commonjs",
-    "moduleResolution": "node",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "target": "ES2023",
     "strict": true,
