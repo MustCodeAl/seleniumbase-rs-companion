@@ -157,4 +157,87 @@ describe("devtools recorder replay()", () => {
       page.restore();
     }
   });
+
+  test("unpacks Promise-based inspectedWindow.eval [result, exceptionInfo] tuples", async () => {
+    const page = installDom(`<button id="go" type="button">Go</button>`);
+    try {
+      const winEval = (page.window as unknown as { eval: (code: string) => unknown })["eval"];
+      const btn = page.$("#go");
+      let clicked = false;
+      btn.addEventListener("click", () => {
+        clicked = true;
+      });
+      Object.defineProperty(btn, "getBoundingClientRect", {
+        value: () => ({ width: 80, height: 24, top: 0, left: 0, bottom: 24, right: 80 }),
+      });
+
+      // Promise-returning WebExtension `eval` resolving to `[result, exceptionInfo]`.
+      const promiseWin: InspectedWindowLike = {
+        eval(expression) {
+          try {
+            const value = winEval.call(page.window, expression);
+            return Promise.resolve([value, undefined]);
+          } catch (error) {
+            const description = error instanceof Error ? error.message : String(error);
+            return Promise.resolve([undefined, { isException: true, description }]);
+          }
+        },
+      };
+
+      await replaySteps(
+        [
+          step("waitFor", { target: targetOf("#go"), visible: true }),
+          step("click", { target: targetOf("#go") }),
+        ],
+        { win: promiseWin, timeoutMs: 200, pollIntervalMs: 5 },
+      );
+      expect(clicked).toBe(true);
+
+      // Tuple exceptions must reject rather than being swallowed.
+      const failingPromiseWin: InspectedWindowLike = {
+        eval() {
+          return Promise.resolve([undefined, { isException: true, description: "ReferenceError: boom" }]);
+        },
+      };
+      await expect(
+        replaySteps([step("evaluate", { value: "boom()" })], {
+          win: failingPromiseWin,
+          timeoutMs: 100,
+          pollIntervalMs: 5,
+        }),
+      ).rejects.toThrow("ReferenceError: boom");
+    } finally {
+      page.restore();
+    }
+  });
+
+  test("falls through to remaining candidate selectors when an earlier CSS or XPath selector is invalid", async () => {
+    const page = installDom(`<button id="fallback-btn" type="button">Continue</button>`);
+    try {
+      const btn = page.$("#fallback-btn");
+      let clicked = false;
+      btn.addEventListener("click", () => {
+        clicked = true;
+      });
+      Object.defineProperty(btn, "getBoundingClientRect", {
+        value: () => ({ width: 90, height: 28, top: 0, left: 0, bottom: 28, right: 90 }),
+      });
+
+      const win = createHappyDomInspectedWindow(page);
+      const multiSelectorStep = step("click", {
+        target: {
+          selectors: [
+            { kind: "css", syntax: "css", value: "button[data-bad=", unique: true },
+            { kind: "xpath", syntax: "xpath", value: "//*[invalid(", unique: true },
+            { kind: "id", syntax: "css", value: "#fallback-btn", unique: true },
+          ],
+        },
+      });
+
+      await replaySteps([multiSelectorStep], { win, timeoutMs: 200, pollIntervalMs: 5 });
+      expect(clicked).toBe(true);
+    } finally {
+      page.restore();
+    }
+  });
 });

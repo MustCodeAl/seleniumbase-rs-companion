@@ -18,7 +18,7 @@ import type { Fingerprint, PageProbe } from "./fingerprint/fingerprint.ts";
 import { isRecord } from "./guards.ts";
 import type { PickResult } from "./pickview.ts";
 import type { Step } from "./steps.ts";
-import type { StreamEvent } from "./streamer.ts";
+import type { StreamEvent } from "./browser/streamer.ts";
 
 export const PROTOCOL_VERSION = 1;
 

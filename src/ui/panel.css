@@ -5,7 +5,7 @@
   --muted: #6b7280;
   --line: #e5e7eb;
   --card: #f9fafb;
-  --accent: #2563eb;
+  --accent: #1d4ed8;
   --accent-fg: #ffffff;
   --danger: #b91c1c;
   --ok-bg: #dcfce7;
@@ -16,14 +16,15 @@
   --bad-fg: #991b1b;
   --code-bg: #f3f4f6;
 }
-@media (prefers-color-scheme: dark) {
+  @media (prefers-color-scheme: dark) {
   :root {
     --bg: #111827;
     --fg: #f3f4f6;
     --muted: #9ca3af;
     --line: #374151;
     --card: #1f2937;
-    --accent: #3b82f6;
+    --accent: #60a5fa;
+    --accent-fg: #0f172a;
     --danger: #f87171;
     --ok-bg: #14532d;
     --ok-fg: #bbf7d0;

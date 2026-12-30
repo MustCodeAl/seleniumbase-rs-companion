@@ -59,7 +59,7 @@ registerView({
       customSelector = val;
       if (evalTimeout) clearTimeout(evalTimeout);
       evalTimeout = setTimeout(() => {
-        void testSelector(val);
+        testSelector(val).catch(() => {});
       }, 250);
     }
 
@@ -159,8 +159,10 @@ registerView({
       root.replaceChildren(...parts.filter((p): p is Node => p !== null));
     }
 
-    ctx.onChange("inspector", () => void refresh());
+    ctx.onChange("inspector", () => {
+      refresh().catch(() => {});
+    });
     draw();
-    void refresh();
+    refresh().catch(() => {});
   },
 });

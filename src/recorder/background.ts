@@ -73,7 +73,7 @@ async function load(): Promise<State> {
 
 async function loadActive(): Promise<Active | null> {
   if (cached !== null) return cached.active;
-  return stored<Active | null>(session, K_ACTIVE, null);
+  return await stored<Active | null>(session, K_ACTIVE, null);
 }
 
 function snapshot(state: State): RecorderSnapshot {
@@ -291,7 +291,7 @@ registerHandler(
 
 ext.tabs.onUpdated.addListener((tabId, info) => {
   if (info.status !== "loading" && info.status !== "complete") return;
-  void locked(async () => {
+  locked(async () => {
     const active = await loadActive();
     if (!active || active.tabId !== tabId) return;
     try {
@@ -305,16 +305,16 @@ ext.tabs.onUpdated.addListener((tabId, info) => {
       if (cached !== null) cached.active = nextActive;
       await changed();
     }
-  });
+  }).catch(() => {});
 });
 
 ext.tabs.onRemoved.addListener((tabId) => {
-  void locked(async () => {
+  locked(async () => {
     const active = await loadActive();
     if (active && active.tabId === tabId) {
       await remove(session, K_ACTIVE);
       if (cached !== null) cached.active = null;
       await changed();
     }
-  });
+  }).catch(() => {});
 });

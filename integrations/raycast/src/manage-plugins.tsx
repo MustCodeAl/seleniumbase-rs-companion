@@ -12,10 +12,9 @@ import {
 } from "@raycast/api";
 import { useCallback, useEffect, useState } from "react";
 import { loadExtensionConfig } from "./lib/preferences";
+import { loadAllPlugins, type PluginSummary } from "./lib/plugins";
 import {
   formatCommandPreview,
-  loadAllPlugins,
-  type PluginSummary,
   runBinary,
   SbrsError,
   validatePluginName,
@@ -129,6 +128,112 @@ function PluginInfoDetail(props: {
   );
 }
 
+type PluginAction = "enable" | "disable" | "install" | "uninstall";
+
+function runPluginAction(
+  mutatePlugin: (action: PluginAction, name: string) => Promise<void>,
+  action: PluginAction,
+  name: string,
+) {
+  mutatePlugin(action, name).catch((err: unknown) => {
+    showToast({
+      style: Toast.Style.Failure,
+      title: `Failed to ${action} plugin`,
+      message: err instanceof Error ? err.message : String(err),
+    }).catch((toastErr: unknown) => console.error(toastErr));
+  });
+}
+
+function PluginListItem(props: {
+  plugin: PluginSummary;
+  sbrsBin: string;
+  workspaceDir: string;
+  onInspect: (plugin: PluginSummary) => void;
+  onMutate: (action: PluginAction, name: string) => Promise<void>;
+  onRefresh: () => Promise<void>;
+}) {
+  const { plugin } = props;
+  const statusTag = plugin.enabled
+    ? { value: "Enabled", color: Color.Green }
+    : plugin.source === "catalog"
+      ? { value: "Catalog", color: Color.Blue }
+      : { value: "Disabled", color: Color.SecondaryText };
+
+  const riskTag = plugin.highestRisk
+    ? {
+        value: `Risk: ${plugin.highestRisk}`,
+        color:
+          plugin.highestRisk === "high"
+            ? Color.Red
+            : plugin.highestRisk === "medium"
+              ? Color.Orange
+              : Color.SecondaryText,
+      }
+    : undefined;
+
+  const accessories: List.Item.Accessory[] = [
+    { tag: plugin.category },
+    ...(riskTag ? [{ tag: riskTag }] : []),
+    { tag: statusTag },
+  ];
+
+  return (
+    <List.Item
+      icon={
+        plugin.source === "built-in"
+          ? Icon.Box
+          : plugin.source === "installed"
+            ? Icon.Plug
+            : Icon.Download
+      }
+      title={plugin.name}
+      subtitle={plugin.summary}
+      accessories={accessories}
+      actions={
+        <ActionPanel>
+          <Action
+            title="Inspect Capabilities & Details"
+            icon={Icon.Info}
+            onAction={() => props.onInspect(plugin)}
+          />
+          {plugin.source === "installed" ? (
+            plugin.enabled ? (
+              <Action
+                title="Disable Plugin"
+                icon={Icon.XMarkCircle}
+                onAction={() => runPluginAction(props.onMutate, "disable", plugin.name)}
+              />
+            ) : (
+              <Action
+                title="Enable Plugin"
+                icon={Icon.CheckCircle}
+                onAction={() => runPluginAction(props.onMutate, "enable", plugin.name)}
+              />
+            )
+          ) : null}
+          {plugin.source === "catalog" ? (
+            <Action
+              title="Install from Catalog"
+              icon={Icon.Download}
+              onAction={() => runPluginAction(props.onMutate, "install", plugin.name)}
+            />
+          ) : null}
+          {plugin.source === "installed" ? (
+            <Action
+              title="Uninstall Plugin"
+              icon={Icon.Trash}
+              style={Action.Style.Destructive}
+              onAction={() => runPluginAction(props.onMutate, "uninstall", plugin.name)}
+            />
+          ) : null}
+          <Action.CopyToClipboard title="Copy --plugin Flag" content={`--plugin ${plugin.name}`} />
+          <Action title="Refresh Plugins" icon={Icon.ArrowClockwise} onAction={props.onRefresh} />
+        </ActionPanel>
+      }
+    />
+  );
+}
+
 export default function ManagePluginsCommand() {
   const config = loadExtensionConfig();
   const { push } = useNavigation();
@@ -208,128 +313,25 @@ export default function ManagePluginsCommand() {
   const builtinPlugins = visible.filter((item) => item.source === "built-in");
   const catalogPlugins = visible.filter((item) => item.source === "catalog");
 
-  const renderPluginItem = (plugin: PluginSummary) => {
-    const statusTag = plugin.enabled
-      ? { value: "Enabled", color: Color.Green }
-      : plugin.source === "catalog"
-        ? { value: "Catalog", color: Color.Blue }
-        : { value: "Disabled", color: Color.SecondaryText };
-
-    const riskTag = plugin.highestRisk
-      ? {
-          value: `Risk: ${plugin.highestRisk}`,
-          color:
-            plugin.highestRisk === "high"
-              ? Color.Red
-              : plugin.highestRisk === "medium"
-                ? Color.Orange
-                : Color.SecondaryText,
-        }
-      : undefined;
-
-    const accessories: List.Item.Accessory[] = [
-      { tag: plugin.category },
-      ...(riskTag ? [{ tag: riskTag }] : []),
-      { tag: statusTag },
-    ];
-
-    return (
-      <List.Item
-        key={`${plugin.source}:${plugin.name}`}
-        icon={
-          plugin.source === "built-in"
-            ? Icon.Box
-            : plugin.source === "installed"
-              ? Icon.Plug
-              : Icon.Download
-        }
-        title={plugin.name}
-        subtitle={plugin.summary}
-        accessories={accessories}
-        actions={
-          <ActionPanel>
-            <Action
-              title="Inspect Capabilities & Details"
-              icon={Icon.Info}
-              onAction={() =>
-                push(
-                  <PluginInfoDetail
-                    plugin={plugin}
-                    sbrsBin={config.sbrsBin}
-                    workspaceDir={config.workspaceDir}
-                  />,
-                )
-              }
-            />
-            {plugin.source === "installed" ? (
-              plugin.enabled ? (
-                <Action
-                  title="Disable Plugin"
-                  icon={Icon.XMarkCircle}
-                  onAction={() => {
-                    mutatePlugin("disable", plugin.name).catch((err: unknown) => {
-                      showToast({
-                        style: Toast.Style.Failure,
-                        title: "Failed to disable plugin",
-                        message: err instanceof Error ? err.message : String(err),
-                      }).catch((toastErr: unknown) => console.error(toastErr));
-                    });
-                  }}
-                />
-              ) : (
-                <Action
-                  title="Enable Plugin"
-                  icon={Icon.CheckCircle}
-                  onAction={() => {
-                    mutatePlugin("enable", plugin.name).catch((err: unknown) => {
-                      showToast({
-                        style: Toast.Style.Failure,
-                        title: "Failed to enable plugin",
-                        message: err instanceof Error ? err.message : String(err),
-                      }).catch((toastErr: unknown) => console.error(toastErr));
-                    });
-                  }}
-                />
-              )
-            ) : null}
-            {plugin.source === "catalog" ? (
-              <Action
-                title="Install from Catalog"
-                icon={Icon.Download}
-                onAction={() => {
-                  mutatePlugin("install", plugin.name).catch((err: unknown) => {
-                    showToast({
-                      style: Toast.Style.Failure,
-                      title: "Failed to install plugin",
-                      message: err instanceof Error ? err.message : String(err),
-                    }).catch((toastErr: unknown) => console.error(toastErr));
-                  });
-                }}
-              />
-            ) : null}
-            {plugin.source === "installed" ? (
-              <Action
-                title="Uninstall Plugin"
-                icon={Icon.Trash}
-                style={Action.Style.Destructive}
-                onAction={() => {
-                  mutatePlugin("uninstall", plugin.name).catch((err: unknown) => {
-                    showToast({
-                      style: Toast.Style.Failure,
-                      title: "Failed to uninstall plugin",
-                      message: err instanceof Error ? err.message : String(err),
-                    }).catch((toastErr: unknown) => console.error(toastErr));
-                  });
-                }}
-              />
-            ) : null}
-            <Action.CopyToClipboard title="Copy --plugin Flag" content={`--plugin ${plugin.name}`} />
-            <Action title="Refresh Plugins" icon={Icon.ArrowClockwise} onAction={refreshPlugins} />
-          </ActionPanel>
-        }
-      />
-    );
-  };
+  const renderPluginItem = (plugin: PluginSummary) => (
+    <PluginListItem
+      key={`${plugin.source}:${plugin.name}`}
+      plugin={plugin}
+      sbrsBin={config.sbrsBin}
+      workspaceDir={config.workspaceDir}
+      onInspect={(item) =>
+        push(
+          <PluginInfoDetail
+            plugin={item}
+            sbrsBin={config.sbrsBin}
+            workspaceDir={config.workspaceDir}
+          />,
+        )
+      }
+      onMutate={mutatePlugin}
+      onRefresh={refreshPlugins}
+    />
+  );
 
   return (
     <List

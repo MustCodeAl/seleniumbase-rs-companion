@@ -2,11 +2,9 @@
 // Prunes bloated HTML into clean, semantic Markdown for LLM consumption,
 // and calculates exact token savings compared to raw HTML.
 
-export interface PageArenaResult {
-  rawHtml: string;
+interface PageArenaSummary {
   rawBytes: number;
   rawTokens: number;
-  markdown: string;
   markdownBytes: number;
   markdownTokens: number;
   savedBytes: number;
@@ -14,7 +12,36 @@ export interface PageArenaResult {
   savingsPercent: number;
 }
 
-const encoder = new TextEncoder();
+export interface PageArenaResult extends PageArenaSummary {
+  rawHtml: string;
+  markdown: string;
+}
+
+/**
+ * Computes exact UTF-8 byte length of a JS string without allocating a Uint8Array copy.
+ */
+function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
 
 const STRIP_TAGS = new Set([
   "script",
@@ -178,15 +205,27 @@ function nodeToMarkdown(node: Node, orderedIndex?: number): string {
 }
 
 function formatTable(table: Element): string {
-  const rows = Array.from(table.querySelectorAll("tr"));
+  const htmlRows = (table as HTMLTableElement).rows;
+  const rows: ArrayLike<Element> = htmlRows && htmlRows.length > 0 ? htmlRows : table.querySelectorAll("tr");
   if (rows.length === 0) return "";
 
   const lines: string[] = [];
   let headerFormatted = false;
 
-  for (const tr of rows) {
-    const ths = Array.from(tr.querySelectorAll("th"));
-    const tds = Array.from(tr.querySelectorAll("td"));
+  for (let r = 0; r < rows.length; r++) {
+    const tr = rows[r];
+    if (!tr) continue;
+    const rowCells = (tr as HTMLTableRowElement).cells;
+    const children: ArrayLike<Element> = rowCells && rowCells.length > 0 ? rowCells : tr.children;
+    const ths: Element[] = [];
+    const tds: Element[] = [];
+    for (let c = 0; c < children.length; c++) {
+      const cell = children[c];
+      if (!cell) continue;
+      const cellTag = cell.localName.toLowerCase();
+      if (cellTag === "th") ths.push(cell);
+      else if (cellTag === "td") tds.push(cell);
+    }
     const cells = ths.length > 0 ? ths : tds;
     const textCells = cells.map((c) => (c.textContent ?? "").replace(/\s+/g, " ").trim());
     lines.push(`| ${textCells.join(" | ")} |`);
@@ -215,12 +254,12 @@ export function cleanMarkdown(rawMarkdown: string): string {
  */
 export function pruneAndCountTokens(el: Element): PageArenaResult {
   const rawHtml = el.outerHTML ?? "";
-  const rawBytes = encoder.encode(rawHtml).length;
+  const rawBytes = utf8ByteLength(rawHtml);
   const rawTokens = estimateTokens(rawBytes);
 
   const mdRaw = nodeToMarkdown(el);
   const markdown = cleanMarkdown(mdRaw);
-  const markdownBytes = encoder.encode(markdown).length;
+  const markdownBytes = utf8ByteLength(markdown);
   const markdownTokens = estimateTokens(markdownBytes);
 
   const savedBytes = Math.max(0, rawBytes - markdownBytes);

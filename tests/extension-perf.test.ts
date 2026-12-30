@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { MSG, PROTOCOL_VERSION, type Message, type RecorderSnapshot, type Replies } from "../src/shared/protocol.ts";
-import { createStreamEvent, type StreamEvent } from "../src/shared/streamer.ts";
+import { createStreamEvent, type StreamEvent } from "../src/shared/browser/streamer.ts";
 import { type ViewContext, views } from "../src/ui/registry.ts";
 import { installDom } from "./dom.ts";
 import { must } from "./support.ts";
@@ -86,6 +86,7 @@ describe("extension runtime performance optimizations", () => {
   const tabRemovedListeners: TabRemovedListener[] = [];
   const sentMessages: unknown[] = [];
   const executedScripts: chrome.scripting.ScriptInjection<unknown[], unknown>[] = [];
+  let resetInspectorStreamCache: (() => void) | undefined;
 
   function dispatchRuntimeMessage(
     msg: Message,
@@ -161,7 +162,8 @@ describe("extension runtime performance optimizations", () => {
     const { installRouter } = await import("../src/background/router.ts");
     installRouter();
     await import("../src/recorder/background.ts");
-    await import("../src/inspector/background.ts");
+    const inspectorBg = await import("../src/inspector/background.ts");
+    resetInspectorStreamCache = inspectorBg.resetInspectorStreamCacheForTest;
     await import("../src/ui/views/record.ts");
     await import("../src/ui/views/stream.ts");
   });
@@ -239,9 +241,10 @@ describe("extension runtime performance optimizations", () => {
     const pollBefore = await dispatchRuntimeMessage({ v: PROTOCOL_VERSION, type: MSG.STREAM_POLL, tabId: 77 });
     expect(pollBefore.events).toEqual([]);
 
-    // Start stream -> STREAM_EMIT buffers event.
+    // Start stream -> STREAM_EMIT buffers event and persists to storage.session.
     const started = await dispatchRuntimeMessage({ v: PROTOCOL_VERSION, type: MSG.STREAM_START, tabId: 77 });
     expect(started.active).toBe(true);
+    expect(sessionStore.data.get("inspector.stream.active")).toEqual([77]);
     await dispatchRuntimeMessage({
       v: PROTOCOL_VERSION,
       type: MSG.STREAM_EMIT,
@@ -251,8 +254,22 @@ describe("extension runtime performance optimizations", () => {
     const pollActive = await dispatchRuntimeMessage({ v: PROTOCOL_VERSION, type: MSG.STREAM_POLL, tabId: 77 });
     expect((pollActive.events as StreamEvent[]).length).toBe(1);
 
-    // Closing the tab deletes both the buffer and the active set entry.
+    // Simulate MV3 service-worker restart: clearing in-memory cache rehydrates active tabs + buffered events from storage.session.
+    resetInspectorStreamCache?.();
+    await dispatchRuntimeMessage({
+      v: PROTOCOL_VERSION,
+      type: MSG.STREAM_EMIT,
+      tabId: 77,
+      eventData: { category: "network", method: "Network.responseReceived", summary: "200 /ok" },
+    });
+    const pollAfterRestart = await dispatchRuntimeMessage({ v: PROTOCOL_VERSION, type: MSG.STREAM_POLL, tabId: 77 });
+    expect((pollAfterRestart.events as StreamEvent[]).length).toBe(2);
+
+    // Closing the tab deletes both the buffer and the active set entry (and clears storage.session).
     for (const fn of tabRemovedListeners) fn(77, { windowId: 1, isWindowClosing: false });
+    await settle();
+    expect(sessionStore.data.get("inspector.stream.active")).toEqual([]);
+    expect(sessionStore.data.get("inspector.stream.buffers")).toEqual({});
     const pollAfterClose = await dispatchRuntimeMessage({ v: PROTOCOL_VERSION, type: MSG.STREAM_POLL, tabId: 77 });
     expect(pollAfterClose.events).toEqual([]);
     await dispatchRuntimeMessage({

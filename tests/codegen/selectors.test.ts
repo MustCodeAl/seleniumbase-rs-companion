@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   type GeneratedSelectors,
   accessibleName,
@@ -7,7 +9,7 @@ import {
   roleOf,
   selectorSyntax,
 } from "../../src/shared/selectors.ts";
-import { cssEscape, cssString, normalizeSpace, xpathLiteral } from "../../src/shared/escape.ts";
+import { cssEscape, cssString, normalizeSpace, xpathLiteral } from "../../src/shared/selectors.ts";
 import { dom, nth } from "../dom.ts";
 import { must } from "../support.ts";
 
@@ -309,5 +311,43 @@ describe("selector generation efficiency", () => {
     expect(role?.syntax).toBe("xpath");
     expect(role?.count).toBe(1);
     expect(byTagCalls).toBe(0);
+  });
+});
+
+describe("shared selector_core.js parity with seleniumbase-rs", () => {
+  test("recognizes Playwright and automation test attributes and framework-generated tokens", () => {
+    const pw = dom(`<button data-pw="checkout">Buy</button>`);
+    expect(first(generateSelectors(pw.$("button"), { document: pw.document }))).toBe('[data-pw="checkout"]');
+    const auto = dom(`<button data-automation-id="save">Save</button>`);
+    expect(first(generateSelectors(auto.$("button"), { document: auto.document }))).toBe('[data-automation-id="save"]');
+    expect(looksGenerated("emotion-abc")).toBe(true);
+    expect(looksGenerated("Button__a1B2c")).toBe(true);
+  });
+
+  test("companion selector-core.js stays byte-identical to seleniumbase-rs selector_core.js", () => {
+    const companionPath = resolve(import.meta.dir, "..", "..", "src", "shared", "selector", "selector-core.js");
+    const corePath = resolve(
+      import.meta.dir,
+      "..",
+      "..",
+      "..",
+      "seleniumbase-rs",
+      "src",
+      "foundation",
+      "js_code",
+      "selector_core.js",
+    );
+    const companionSrc = readFileSync(companionPath, "utf8");
+    const startMarker = "// @selector-core:start\n";
+    const endMarker = "// @selector-core:end";
+    const start = companionSrc.indexOf(startMarker);
+    const end = companionSrc.indexOf(endMarker);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const extracted = companionSrc.slice(start + startMarker.length, end);
+    if (existsSync(corePath)) {
+      const canonical = readFileSync(corePath, "utf8");
+      expect(extracted).toBe(canonical);
+    }
   });
 });

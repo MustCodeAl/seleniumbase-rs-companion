@@ -81,9 +81,11 @@ function select(id: string): void {
     byId(`tab-${view.id}`).setAttribute("aria-selected", String(on));
     section.hidden = !on;
     if (!on && view.id === previous && typeof view.hide === "function") {
-      void view.hide(section, ctx);
+      Promise.resolve(view.hide(section, ctx)).catch(() => {});
     }
-    if (on && typeof view.show === "function") void view.show(section, ctx);
+    if (on && typeof view.show === "function") {
+      Promise.resolve(view.show(section, ctx)).catch(() => {});
+    }
   }
   notify(null);
   try {
@@ -99,7 +101,7 @@ window.addEventListener("pagehide", () => {
   const section = view ? sections.get(view.id) : undefined;
   currentView = null;
   if (view && section && typeof view.hide === "function") {
-    void view.hide(section, ctx);
+    Promise.resolve(view.hide(section, ctx)).catch(() => {});
   }
 });
 

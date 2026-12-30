@@ -16,7 +16,7 @@
       "audio_outputs": 1,
       "video_inputs": 1
     },
-    "problem": "`webgl_vendor`"
+    "problem": "`screen_width`"
   },
   {
     "name": "a field that is not a setting",

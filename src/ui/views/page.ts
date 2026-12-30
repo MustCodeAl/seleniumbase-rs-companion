@@ -117,7 +117,7 @@ registerView({
     picker.addEventListener("change", () => {
       const file = picker.files?.[0];
       picker.value = ""; // so that the same file can be picked again
-      if (file) void load(file);
+      if (file) load(file).catch(() => {});
     });
 
     /** Reads the page. `focus` names the control to put the keyboard back on, since the view is drawn anew. */
@@ -186,7 +186,9 @@ registerView({
             title: "Read what the page sees now",
             disabled: running,
             dataset: { id: "capture" },
-            onclick: () => void run("capture"),
+            onclick: () => {
+              run("capture").catch(() => {});
+            },
           }),
         ),
         h(
@@ -227,7 +229,9 @@ registerView({
 
     draw();
     root.dataset.run = "";
-    root.addEventListener("sbrs-run", () => void run());
+    root.addEventListener("sbrs-run", () => {
+      run().catch(() => {});
+    });
   },
   show(root) {
     root.dispatchEvent(new Event("sbrs-run"));

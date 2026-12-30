@@ -83,8 +83,9 @@ describe("chrome", () => {
   test("a strict extension CSP", () => {
     const csp = m().content_security_policy.extension_pages;
     expect(csp).toContain("script-src 'self'");
-    expect(csp).not.toContain("unsafe-eval");
-    expect(csp).not.toContain("unsafe-inline");
+    expect(csp).toContain("'wasm-unsafe-eval'");
+    expect(csp).not.toContain("'unsafe-eval'");
+    expect(csp).not.toContain("'unsafe-inline'");
     expect(csp).not.toMatch(/https?:/);
   });
 });

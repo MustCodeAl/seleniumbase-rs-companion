@@ -17,17 +17,19 @@ import { useCallback, useEffect, useState } from "react";
 import { loadExtensionConfig } from "./lib/preferences";
 import {
   buildMcpClientConfigJson,
-  DEFAULT_MCP_HTTP_LISTEN,
-  MCP_SERVER_PROFILES,
   type McpClientStatus,
-  type McpConfigTemplateClientId,
   type McpHttpProbe,
-  type McpServerProfile,
   parseMcpClientsOutput,
   probeLocalMcpHttp,
+  startLocalMcpHttpServer,
+} from "./lib/mcp";
+import {
+  DEFAULT_MCP_HTTP_LISTEN,
+  MCP_SERVER_PROFILES,
+  type McpConfigTemplateClientId,
+  type McpServerProfile,
   runBinary,
   SbrsError,
-  startLocalMcpHttpServer,
 } from "./lib/sbrs";
 
 const QUICK_CONFIG_CLIENTS: readonly {
@@ -100,6 +102,210 @@ function ConfigSnippetDetail(props: {
         </ActionPanel>
       }
     />
+  );
+}
+
+function QuickConfigSection(props: {
+  sbrsMcpBin: string;
+  profile: McpServerProfile;
+  defaultOutputDir: string;
+  subtitle?: string;
+  onInspect: (snippet: { title: string; jsonSnippet: string; installCmd: string; note: string }) => void;
+  onInstall: (clientId: string) => Promise<void>;
+}) {
+  return (
+    <List.Section title="Quick Client JSON Configs" subtitle={props.subtitle}>
+      {QUICK_CONFIG_CLIENTS.map((target) => {
+        const jsonSnippet = buildMcpClientConfigJson({
+          clientId: target.id,
+          sbrsMcpBin: props.sbrsMcpBin,
+          serverProfile: props.profile,
+          outputDir: props.defaultOutputDir,
+        });
+        const serverFlag = props.profile === "dev" ? "--only dev" : `--server ${props.profile}`;
+        const installCmd = `${props.sbrsMcpBin} install ${target.installId} ${serverFlag}`;
+        return (
+          <List.Item
+            key={target.id}
+            icon={Icon.CodeBlock}
+            title={target.title}
+            subtitle={target.note}
+            accessories={[{ tag: props.profile.toUpperCase() }]}
+            actions={
+              <ActionPanel>
+                <Action.CopyToClipboard title="Copy Config JSON" content={jsonSnippet} />
+                <Action
+                  title="View Config JSON"
+                  icon={Icon.Eye}
+                  onAction={() =>
+                    props.onInspect({
+                      title: target.title,
+                      jsonSnippet,
+                      installCmd,
+                      note: target.note,
+                    })
+                  }
+                />
+                <Action
+                  title={`Register via sbrs-mcp install ${target.installId}`}
+                  icon={Icon.Download}
+                  onAction={() => {
+                    props.onInstall(target.installId).catch((err: unknown) => {
+                      showToast({
+                        style: Toast.Style.Failure,
+                        title: `Failed to install into ${target.title}`,
+                        message: err instanceof Error ? err.message : String(err),
+                      }).catch((toastErr: unknown) => console.error(toastErr));
+                    });
+                  }}
+                />
+                <Action.CopyToClipboard title="Copy Install Command" content={installCmd} />
+              </ActionPanel>
+            }
+          />
+        );
+      })}
+    </List.Section>
+  );
+}
+
+function DetectedClientsSection(props: {
+  clients: McpClientStatus[];
+  onInstall: (clientId: string) => Promise<void>;
+  onCopyPreview: (clientId: string) => Promise<void>;
+  onRefresh: () => Promise<void>;
+}) {
+  return (
+    <List.Section title={`Detected MCP Clients (${props.clients.length})`}>
+      {props.clients.map((client) => {
+        const isRegistered =
+          client.registered.length > 0 && !client.registered.includes("user: none");
+        return (
+          <List.Item
+            key={client.id}
+            icon={
+              isRegistered
+                ? { source: Icon.CheckCircle, tintColor: Color.Green }
+                : client.configFound
+                  ? { source: Icon.Plug, tintColor: Color.Blue }
+                  : { source: Icon.Plug, tintColor: Color.SecondaryText }
+            }
+            title={client.title}
+            subtitle={client.configPath ?? "Not supported on this OS"}
+            accessories={[
+              {
+                tag: {
+                  value: isRegistered
+                    ? "Registered"
+                    : client.configFound
+                      ? "Config Found"
+                      : "Not Configured",
+                  color: isRegistered
+                    ? Color.Green
+                    : client.configFound
+                      ? Color.Blue
+                      : Color.SecondaryText,
+                },
+              },
+            ]}
+            actions={
+              <ActionPanel>
+                <Action
+                  title={`Install into ${client.title}`}
+                  icon={Icon.Download}
+                  onAction={() => {
+                    props.onInstall(client.id).catch((err: unknown) => {
+                      showToast({
+                        style: Toast.Style.Failure,
+                        title: `Failed to install into ${client.title}`,
+                        message: err instanceof Error ? err.message : String(err),
+                      }).catch((toastErr: unknown) => console.error(toastErr));
+                    });
+                  }}
+                />
+                <Action
+                  title="Copy Dry-Run Config Preview"
+                  icon={Icon.Clipboard}
+                  onAction={() => {
+                    props.onCopyPreview(client.id).catch((err: unknown) => {
+                      showToast({
+                        style: Toast.Style.Failure,
+                        title: `Failed to copy ${client.title} preview`,
+                        message: err instanceof Error ? err.message : String(err),
+                      }).catch((toastErr: unknown) => console.error(toastErr));
+                    });
+                  }}
+                />
+                {client.configPath && client.configFound ? (
+                  <Action.ShowInFinder title="Reveal Config in Finder" path={client.configPath} />
+                ) : null}
+                {client.docsUrl ? (
+                  <Action.OpenInBrowser title="Open Client MCP Docs" url={client.docsUrl} />
+                ) : null}
+                <Action title="Refresh Clients" icon={Icon.ArrowClockwise} onAction={props.onRefresh} />
+              </ActionPanel>
+            }
+          />
+        );
+      })}
+    </List.Section>
+  );
+}
+
+function LocalServerStatusSection(props: {
+  sbrsMcpBin: string;
+  profile: McpServerProfile;
+  versionText: string;
+  httpProbe: McpHttpProbe | undefined;
+  onStartServer: () => Promise<void>;
+  onRefresh: () => Promise<void>;
+}) {
+  return (
+    <List.Section title="Local Server Status">
+      <List.Item
+        icon={
+          props.httpProbe?.reachable
+            ? { source: Icon.CheckCircle, tintColor: Color.Green }
+            : { source: Icon.Circle, tintColor: Color.SecondaryText }
+        }
+        title="sbrs-mcp Streamable HTTP Server"
+        subtitle={props.httpProbe?.detail ?? `Default endpoint http://${DEFAULT_MCP_HTTP_LISTEN}/mcp`}
+        accessories={[
+          ...(props.versionText ? [{ text: props.versionText }] : []),
+          {
+            tag: {
+              value: props.httpProbe?.reachable ? "Listening" : "Stopped",
+              color: props.httpProbe?.reachable ? Color.Green : Color.SecondaryText,
+            },
+          },
+        ]}
+        actions={
+          <ActionPanel>
+            {!props.httpProbe?.reachable ? (
+              <Action
+                title={`Start HTTP Server (${props.profile})`}
+                icon={Icon.Play}
+                onAction={props.onStartServer}
+              />
+            ) : null}
+            <Action title="Refresh Status" icon={Icon.ArrowClockwise} onAction={props.onRefresh} />
+            <Action.CopyToClipboard
+              title="Copy HTTP Endpoint URL"
+              content={`http://${DEFAULT_MCP_HTTP_LISTEN}/mcp`}
+            />
+            <Action.CopyToClipboard
+              title="Copy Start Command"
+              content={`${props.sbrsMcpBin} --server ${props.profile} --listen ${DEFAULT_MCP_HTTP_LISTEN}`}
+            />
+            <Action
+              title="Open Extension Preferences"
+              icon={Icon.Gear}
+              onAction={openExtensionPreferences}
+            />
+          </ActionPanel>
+        }
+      />
+    </List.Section>
   );
 }
 
@@ -258,191 +464,34 @@ export default function McpStatusCommand() {
       ) : null}
 
       {!errorState ? (
-        <List.Section title="Local Server Status">
-          <List.Item
-            icon={
-              httpProbe?.reachable
-                ? { source: Icon.CheckCircle, tintColor: Color.Green }
-                : { source: Icon.Circle, tintColor: Color.SecondaryText }
-            }
-            title="sbrs-mcp Streamable HTTP Server"
-            subtitle={httpProbe?.detail ?? `Default endpoint http://${DEFAULT_MCP_HTTP_LISTEN}/mcp`}
-            accessories={[
-              ...(versionText ? [{ text: versionText }] : []),
-              {
-                tag: {
-                  value: httpProbe?.reachable ? "Listening" : "Stopped",
-                  color: httpProbe?.reachable ? Color.Green : Color.SecondaryText,
-                },
-              },
-            ]}
-            actions={
-              <ActionPanel>
-                {!httpProbe?.reachable ? (
-                  <Action
-                    title={`Start HTTP Server (${profile})`}
-                    icon={Icon.Play}
-                    onAction={handleStartHttpServer}
-                  />
-                ) : null}
-                <Action
-                  title="Refresh Status"
-                  icon={Icon.ArrowClockwise}
-                  onAction={refreshStatus}
-                />
-                <Action.CopyToClipboard
-                  title="Copy HTTP Endpoint URL"
-                  content={`http://${DEFAULT_MCP_HTTP_LISTEN}/mcp`}
-                />
-                <Action.CopyToClipboard
-                  title="Copy Start Command"
-                  content={`${config.sbrsMcpBin} --server ${profile} --listen ${DEFAULT_MCP_HTTP_LISTEN}`}
-                />
-                <Action
-                  title="Open Extension Preferences"
-                  icon={Icon.Gear}
-                  onAction={openExtensionPreferences}
-                />
-              </ActionPanel>
-            }
-          />
-        </List.Section>
+        <LocalServerStatusSection
+          sbrsMcpBin={config.sbrsMcpBin}
+          profile={profile}
+          versionText={versionText}
+          httpProbe={httpProbe}
+          onStartServer={handleStartHttpServer}
+          onRefresh={refreshStatus}
+        />
       ) : null}
 
       {!errorState ? (
-        <List.Section
-          title="Quick Client JSON Configs"
+        <QuickConfigSection
+          sbrsMcpBin={config.sbrsMcpBin}
+          profile={profile}
+          defaultOutputDir={defaultOutputDir}
           subtitle={selectedProfileMeta?.summary}
-        >
-          {QUICK_CONFIG_CLIENTS.map((target) => {
-            const jsonSnippet = buildMcpClientConfigJson({
-              clientId: target.id,
-              sbrsMcpBin: config.sbrsMcpBin,
-              serverProfile: profile,
-              outputDir: defaultOutputDir,
-            });
-            const serverFlag = profile === "dev" ? "--only dev" : `--server ${profile}`;
-            const installCmd = `${config.sbrsMcpBin} install ${target.installId} ${serverFlag}`;
-            return (
-              <List.Item
-                key={target.id}
-                icon={Icon.CodeBlock}
-                title={target.title}
-                subtitle={target.note}
-                accessories={[{ tag: profile.toUpperCase() }]}
-                actions={
-                  <ActionPanel>
-                    <Action.CopyToClipboard title="Copy Config JSON" content={jsonSnippet} />
-                    <Action
-                      title="View Config JSON"
-                      icon={Icon.Eye}
-                      onAction={() =>
-                        push(
-                          <ConfigSnippetDetail
-                            title={target.title}
-                            jsonSnippet={jsonSnippet}
-                            installCmd={installCmd}
-                            note={target.note}
-                          />,
-                        )
-                      }
-                    />
-                    <Action
-                      title={`Register via sbrs-mcp install ${target.installId}`}
-                      icon={Icon.Download}
-                      onAction={() => {
-                        handleInstallClient(target.installId).catch((err: unknown) => {
-                          showToast({
-                            style: Toast.Style.Failure,
-                            title: `Failed to install into ${target.title}`,
-                            message: err instanceof Error ? err.message : String(err),
-                          }).catch((toastErr: unknown) => console.error(toastErr));
-                        });
-                      }}
-                    />
-                    <Action.CopyToClipboard title="Copy Install Command" content={installCmd} />
-                  </ActionPanel>
-                }
-              />
-            );
-          })}
-        </List.Section>
+          onInspect={(snippet) => push(<ConfigSnippetDetail {...snippet} />)}
+          onInstall={handleInstallClient}
+        />
       ) : null}
 
       {!errorState && clients.length > 0 ? (
-        <List.Section title={`Detected MCP Clients (${clients.length})`}>
-          {clients.map((client) => {
-            const isRegistered =
-              client.registered.length > 0 && !client.registered.includes("user: none");
-            return (
-              <List.Item
-                key={client.id}
-                icon={
-                  isRegistered
-                    ? { source: Icon.CheckCircle, tintColor: Color.Green }
-                    : client.configFound
-                      ? { source: Icon.Plug, tintColor: Color.Blue }
-                      : { source: Icon.Plug, tintColor: Color.SecondaryText }
-                }
-                title={client.title}
-                subtitle={client.configPath ?? "Not supported on this OS"}
-                accessories={[
-                  {
-                    tag: {
-                      value: isRegistered
-                        ? "Registered"
-                        : client.configFound
-                          ? "Config Found"
-                          : "Not Configured",
-                      color: isRegistered
-                        ? Color.Green
-                        : client.configFound
-                          ? Color.Blue
-                          : Color.SecondaryText,
-                    },
-                  },
-                ]}
-                actions={
-                  <ActionPanel>
-                    <Action
-                      title={`Install into ${client.title}`}
-                      icon={Icon.Download}
-                      onAction={() => {
-                        handleInstallClient(client.id).catch((err: unknown) => {
-                          showToast({
-                            style: Toast.Style.Failure,
-                            title: `Failed to install into ${client.title}`,
-                            message: err instanceof Error ? err.message : String(err),
-                          }).catch((toastErr: unknown) => console.error(toastErr));
-                        });
-                      }}
-                    />
-                    <Action
-                      title="Copy Dry-Run Config Preview"
-                      icon={Icon.Clipboard}
-                      onAction={() => {
-                        handleCopyPrintConfig(client.id).catch((err: unknown) => {
-                          showToast({
-                            style: Toast.Style.Failure,
-                            title: `Failed to copy ${client.title} preview`,
-                            message: err instanceof Error ? err.message : String(err),
-                          }).catch((toastErr: unknown) => console.error(toastErr));
-                        });
-                      }}
-                    />
-                    {client.configPath && client.configFound ? (
-                      <Action.ShowInFinder title="Reveal Config in Finder" path={client.configPath} />
-                    ) : null}
-                    {client.docsUrl ? (
-                      <Action.OpenInBrowser title="Open Client MCP Docs" url={client.docsUrl} />
-                    ) : null}
-                    <Action title="Refresh Clients" icon={Icon.ArrowClockwise} onAction={refreshStatus} />
-                  </ActionPanel>
-                }
-              />
-            );
-          })}
-        </List.Section>
+        <DetectedClientsSection
+          clients={clients}
+          onInstall={handleInstallClient}
+          onCopyPreview={handleCopyPrintConfig}
+          onRefresh={refreshStatus}
+        />
       ) : null}
     </List>
   );

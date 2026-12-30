@@ -4,7 +4,7 @@ import {
   type ProxyPresetId,
   resolveBinaryPaths,
   resolveWorkspaceDirectory,
-} from "./sbrs";
+} from "./sbrs.ts";
 
 export interface ResolvedExtensionConfig {
   sbrsBin: string;

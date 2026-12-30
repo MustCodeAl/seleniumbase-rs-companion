@@ -16,7 +16,7 @@ import {
   type LogArtifact,
   readArtifactPreview,
   scanLatestLogs,
-} from "./lib/sbrs";
+} from "./lib/workspace";
 
 const CATEGORY_FILTERS: readonly { id: "all" | ArtifactCategory; title: string }[] = [
   { id: "all", title: "All Artifacts" },

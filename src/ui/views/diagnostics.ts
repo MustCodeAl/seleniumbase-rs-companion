@@ -158,7 +158,9 @@ registerView({
         class: "primary",
         text: running ? "Inspecting..." : report ? "Run Diagnostics Again" : "Inspect Anti-Bot & Leaks",
         disabled: running,
-        onclick: () => void run(),
+        onclick: () => {
+          run().catch(() => {});
+        },
       });
 
       const parts: (Node | null)[] = [
@@ -201,7 +203,9 @@ registerView({
     }
 
     draw();
-    root.addEventListener("sbrs-run-diagnostics", () => void run());
+    root.addEventListener("sbrs-run-diagnostics", () => {
+      run().catch(() => {});
+    });
   },
   show(root) {
     root.dispatchEvent(new Event("sbrs-run-diagnostics"));

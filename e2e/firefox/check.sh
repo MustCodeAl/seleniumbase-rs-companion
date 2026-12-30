@@ -1,4 +1,6 @@
 #!/bin/sh
+# check-agent-ignore-length
+set -eu
 # Loads dist/firefox-e2e into a real Firefox as a temporary add-on (through
 # geckodriver's moz/addon/install, which BaseCase::install_addon sends) and checks
 # that the background runs, that the recorder starts and that it records a click
@@ -18,7 +20,6 @@
 # web-accessible resource for 127.0.0.1, and its uuid is fixed by a preference. The
 # messages the popup's buttons send are sent from inside that frame. A headless
 # Firefox has no toolbar to click.
-set -eu
 
 DRIVER=http://127.0.0.1:4444
 PAGE=http://127.0.0.1:8000/index.html
@@ -30,19 +31,22 @@ STATUS=0
 ELEMENT=element-6066-11e4-a52e-4f735466cecf
 
 say() { printf '\n== %s\n' "$*"; }
-fail() { printf '\nFAILED: %s\n' "$*" >&2; exit 1; }
+fail() {
+  printf '\nFAILED: %s\n' "$*" >&2
+  exit 1
+}
 
 call() {
-    method=$1
-    path=$2
-    body=${3-}
-    printf '>>> %s %s %s\n' "$method" "$path" "$body" >&2
-    if [ -n "$body" ]; then
-        STATUS=$(curl -sS -o "$OUT" -w '%{http_code}' -X "$method" -H 'content-type: application/json' -d "$body" "$DRIVER$path")
-    else
-        STATUS=$(curl -sS -o "$OUT" -w '%{http_code}' -X "$method" "$DRIVER$path")
-    fi
-    printf '<<< HTTP %s %s\n' "$STATUS" "$(head -c 600 "$OUT")" >&2
+  method=$1
+  path=$2
+  body=${3-}
+  printf '>>> %s %s %s\n' "$method" "$path" "$body" >&2
+  if [ -n "$body" ]; then
+    STATUS=$(curl -sS -o "$OUT" -w '%{http_code}' -X "$method" -H 'content-type: application/json' -d "$body" "$DRIVER$path")
+  else
+    STATUS=$(curl -sS -o "$OUT" -w '%{http_code}' -X "$method" "$DRIVER$path")
+  fi
+  printf '<<< HTTP %s %s\n' "$STATUS" "$(head -c 600 "$OUT")" >&2
 }
 
 ok() { [ "$STATUS" = 200 ] || fail "expected HTTP 200 for: $*"; }
@@ -50,19 +54,20 @@ ok() { [ "$STATUS" = 200 ] || fail "expected HTTP 200 for: $*"; }
 # run SESSION SCRIPT: runs an async script (its last argument is the callback) in
 # the current window and prints its value as JSON on stdout.
 run() {
-    body=$(jq -nc --arg s "$2" '{script: $s, args: []}')
-    call POST "/session/$1/execute/async" "$body"
-    ok running a script
-    jq -c .value "$OUT"
+  body=$(jq -nc --arg s "$2" '{script: $s, args: []}')
+  call POST "/session/$1/execute/async" "$body"
+  ok running a script
+  jq -c .value "$OUT"
 }
 
 # send SESSION JSON: sends a message to the extension's background from the panel page.
 send() {
-    run "$1" "const done = arguments[arguments.length - 1]; browser.runtime.sendMessage($2).then(done, (e) => done({ ok: false, error: String(e) }));"
+  run "$1" "const done = arguments[arguments.length - 1]; browser.runtime.sendMessage($2).then(done, (e) => done({ ok: false, error: String(e) }));"
 }
 
 say "versions"
-geckodriver --version >/tmp/gd-version 2>&1; head -n 1 /tmp/gd-version
+geckodriver --version >/tmp/gd-version 2>&1
+head -n 1 /tmp/gd-version
 firefox-esr --version
 
 say "the add-on directory"
@@ -84,8 +89,8 @@ HTML
 python3 -m http.server 8000 --bind 127.0.0.1 --directory /tmp/site >/tmp/http.log 2>&1 &
 geckodriver --host 127.0.0.1 --port 4444 --log warn >/tmp/geckodriver.log 2>&1 &
 for _ in $(seq 1 50); do
-    curl -fsS "$DRIVER/status" >/dev/null 2>&1 && break
-    sleep 0.2
+  curl -fsS "$DRIVER/status" >/dev/null 2>&1 && break
+  sleep 0.2
 done
 curl -fsS "$DRIVER/status" >/dev/null || fail "geckodriver did not start: $(cat /tmp/geckodriver.log)"
 
@@ -112,10 +117,10 @@ PAGE_HANDLE=$(jq -r .value "$OUT")
 
 # panel: switch to the panel tab and into its frame.
 panel() {
-    call POST "/session/$S/window" "{\"handle\":\"$PANEL_HANDLE\"}"
-    ok switching to the panel tab
-    call POST "/session/$S/frame" '{"id":0}'
-    ok switching into the panel frame
+  call POST "/session/$S/window" "{\"handle\":\"$PANEL_HANDLE\"}"
+  ok switching to the panel tab
+  call POST "/session/$S/frame" '{"id":0}'
+  ok switching into the panel frame
 }
 
 say "open the panel page, in a frame of another tab"
@@ -141,12 +146,12 @@ say "find the tab of the fixture page"
 say "start recording the fixture tab"
 PAGE_TAB=
 for id in 1 2 3 4 5 6 7 8; do
-    STARTED=$(send "$S" "{ v: 1, type: 'recorder/start', tabId: $id }")
-    if printf '%s\n' "$STARTED" | jq -e --arg u "$PAGE" '.ok == true and .active == true and (.steps[0].url == $u)' >/dev/null; then
-        PAGE_TAB=$id
-        break
-    fi
-    send "$S" "{ v: 1, type: 'recorder/stop' }" >/dev/null
+  STARTED=$(send "$S" "{ v: 1, type: 'recorder/start', tabId: $id }")
+  if printf '%s\n' "$STARTED" | jq -e --arg u "$PAGE" '.ok == true and .active == true and (.steps[0].url == $u)' >/dev/null; then
+    PAGE_TAB=$id
+    break
+  fi
+  send "$S" "{ v: 1, type: 'recorder/stop' }" >/dev/null
 done
 [ -n "$PAGE_TAB" ] || fail "the recorder did not start on any tab showing $PAGE"
 echo "fixture tab: $PAGE_TAB"
@@ -173,8 +178,8 @@ say "the recording"
 panel
 STATE=$(send "$S" "{ v: 1, type: 'recorder/state' }")
 printf '%s\n' "$STATE" | jq -c '{active, warning, steps: [.steps[] | {type, selector: (.target.selectors[0].value // null), value, url}]}'
-printf '%s\n' "$STATE" | jq -e '[.steps[].type] | (index("click") != null) and (index("change") != null) and (index("navigate") != null)' >/dev/null \
-    || fail "the recording lacks a navigate, a change and a click"
+printf '%s\n' "$STATE" | jq -e '[.steps[].type] | (index("click") != null) and (index("change") != null) and (index("navigate") != null)' >/dev/null ||
+  fail "the recording lacks a navigate, a change and a click"
 
 say "export as a pure CDP test"
 EXPORT=$(send "$S" "{ v: 1, type: 'recorder/export', format: 'cdp', name: 'firefox flow', entry: 'test' }")

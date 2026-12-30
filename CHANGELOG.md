@@ -4,6 +4,25 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
+### Added
+
+- **Unified Rust+WASM Converter & Codegen Engine (`src/shared/wasm/`, `src/shared/converter/index.ts`, `src/shared/codegen/index.ts`, `src/manifest/base.json`)**: Powered in-browser script conversion (Selenium IDE `.side`, Playwright JS/TS, Puppeteer / Chrome DevTools Recorder JSON, and Python SeleniumBase) and Rust code generation (`BaseCase`, pure CDP `sb_cdp`, and DevTools Replay JSON) directly via `converter_wasm_bg.wasm` compiled from `seleniumbase-rs-converter`, instantiated synchronously through `initSync` (`src/shared/wasm/loader.ts`) with zero network calls under strict Manifest V3 `'wasm-unsafe-eval'` CSP.
+- **Unified Selector Engine Parity (`src/shared/selector/selector-core.js`, `src/shared/selectors.ts`, `tests/codegen/selectors.test.ts`)**: Shared `selector-core.js` with `seleniumbase-rs/src/foundation/js_code/selector_core.js` and added an automated byte-identical parity test covering Playwright/automation test attributes (`data-pw`, `data-automation-id`) and framework-generated CSS/ID token detection.
+
+### Fixed
+
+- **MV3 Service-Worker Stream Persistence (`src/inspector/background.ts`, `tests/extension-perf.test.ts`)**: Persisted active streaming tabs (`inspector.stream.active`) and ring-buffered events (`inspector.stream.buffers`) to `chrome.storage.session` with serialized lazy hydration so active BiDi/CDP streams and buffered events survive Manifest V3 service-worker restarts without waking storage on cold inactive tab close events.
+- **Live Bridge native timeout cleanup & disconnect state sync (`src/bridge/service.ts`)**: Closed live handles in `sendSteps()`'s error path so timed-out native messaging replies never desync subsequent requests, and reset `status` to `"disconnected"` (clearing `serverInfo`, persisting state, and broadcasting changes) on unexpected WebSocket close, native port disconnect, and endpoint config (`url`/`transport`/`nativeHost`) updates.
+- **DevTools Recorder Promise `eval` unpacking & selector fallback resilience (`src/devtools-recorder/devtools.ts`, `tests/devtools-replay.test.ts`)**: Unpacked `[result, exceptionInfo]` tuples returned by Promise-based `devtools.inspectedWindow.eval` implementations, and guarded each candidate selector branch in `findElementExpr()` with `try`/`catch` so one malformed CSS/XPath selector falls through to remaining candidates.
+
+### Changed
+
+- **Zero-cycle architecture, deduplication & `unsloppy` `100/100` hygiene (`src/shared/browser/`, `src/ui/`, `integrations/raycast/`)**: Removed all 10 duplicate TypeScript converter/codegen files (`src/shared/converter/{common,detect,playwright,puppeteer,python-sb,selenium-ide}.ts` and `src/shared/codegen/{basecase,cdp,common,replay}.ts`) and the thin `src/shared/escape.ts` wrapper, moved `streamer.ts` into `src/shared/browser/streamer.ts` with `prefs.ts` for zero-cycle module layering, modularized `integrations/raycast/src/lib/` (`devtools.ts`, `mcp.ts`, `plugins.ts`, `workspace.ts`), upgraded button contrast in `src/ui/panel.css` to WCAG AA, and eliminated all voided promises and oversized functions (`unsloppy` `100/100`, `0 errors / 0 warnings`).
+- **Sync with `seleniumbase-rs` `v0.19.0` and `seleniumbase-rs-stealth` `v0.19.0` (`package.json`, `e2e/Cargo.toml`, `e2e/src/scratch.rs`, `integrations/antigravity/plugin.json`, `README.md`, `e2e/README.md`, `context7.json`, `src/shared/fingerprint/fingerprint-file.ts`)**: Bumped companion extension version to `0.2.0` (manifest versions generated from `package.json`), updated `e2e`, scratch crate (`rust-version = "1.101"`), Antigravity plugin version, Fingerprint API v2 reader diagnostics (including Safari UA detection and v0.19 `Fields`), and documentation pins to `v0.19.0`.
+- **Refresh supply-chain, CI, shell hygiene, and dependency automation (`e2e/deny.toml`, `e2e/firefox/check.sh`, `renovate.json`, `mise.toml`, `.gitlab-ci.yml`)**: Added `BSL-1.0` and tightened wildcard bans in `e2e/deny.toml`, formatted `e2e/firefox/check.sh` for strict `check-agent-sh` compliance, added weekly `renovate.json`, switched `mise` `raycast:test` commands to Bun, and updated GitLab CI pins to `mise` `v2026.12.21`, `mbx` `v2.6.1`, `mold` linker on Linux `mbx` jobs, and `unsloppy` `v0.10.1` (`unsloppy-cli`).
+
 ## [0.1.3] - 2026-12-26
 
 ### Added

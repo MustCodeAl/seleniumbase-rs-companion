@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createStreamEvent, formatTime } from "../src/shared/streamer.ts";
+import { createStreamEvent, formatTime } from "../src/shared/browser/streamer.ts";
 
 describe("BiDi / CDP Event Streamer", () => {
   test("formatTime formats milliseconds into HH:MM:SS.mmm", () => {

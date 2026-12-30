@@ -71,7 +71,8 @@ for (const target of ["chrome", "firefox"]) {
   }
   const csp = m.content_security_policy?.extension_pages ?? "";
   if (!csp.includes("script-src 'self'")) problem(`${target}: extension CSP does not pin script-src to 'self'`);
-  if (/unsafe-|wasm-unsafe-eval|https?:/.test(csp)) problem(`${target}: extension CSP is not strict: ${csp}`);
+  const cspWithoutWasm = csp.replace(/'wasm-unsafe-eval'/g, "");
+  if (/unsafe-|https?:/.test(cspWithoutWasm)) problem(`${target}: extension CSP is not strict: ${csp}`);
 }
 
 if (problems.length > 0) {

@@ -17,7 +17,17 @@
 // Ids and classes that look generated (CSS-in-JS hashes, React ids, numbered
 // ids) are never used.
 
-import { cssEscape, cssString, normalizeSpace, xpathLiteral } from "./escape.ts";
+import {
+  SB_TESTID_ATTRIBUTES,
+  sbCssEscape as cssEscape,
+  sbCssQuote as cssString,
+  sbLooksGenerated,
+  sbNormalizeSpace as normalizeSpace,
+  sbSelectorSyntax,
+  sbXpathLiteral as xpathLiteral,
+} from "./selector/selector-core.js";
+
+export { cssEscape, cssString, normalizeSpace, xpathLiteral };
 
 /** How a selector string is read. `aria` is only ever shown; no engine takes it. */
 export type SelectorSyntax = "css" | "xpath" | "link" | "aria";
@@ -58,14 +68,7 @@ export interface GeneratedSelectors {
   best: GeneratedCandidate | null;
 }
 
-const TESTID_ATTRIBUTES = [
-  "data-testid",
-  "data-test-id",
-  "data-test",
-  "data-qa",
-  "data-cy",
-  "data-e2e",
-];
+const TESTID_ATTRIBUTES = SB_TESTID_ATTRIBUTES;
 
 /**
  * What a click is about: the nearest element a person would call a control. A
@@ -89,38 +92,12 @@ const KIND_ORDER = [
 
 /** How a selector string is read by seleniumbase-rs: `css`, `xpath` or `link`. */
 export function selectorSyntax(text: string): Exclude<SelectorSyntax, "aria"> {
-  const s = String(text);
-  if (/^(link|link_text|text|partial_link|partial_link_text|partial_text|p_link|p_link_text|p_text)=/.test(s)) {
-    return "link";
-  }
-  if (/^(\/|\.\/|\.\.\/|\()/.test(s)) return "xpath";
-  return "css";
-}
-
-function caseTransitions(segment: string): number {
-  let count = 0;
-  let previous: "l" | "u" | null = null;
-  for (const ch of segment) {
-    const kind = /[a-z]/.test(ch) ? "l" : /[A-Z]/.test(ch) ? "u" : null;
-    if (kind === null) continue;
-    if (previous !== null && previous !== kind) count++;
-    previous = kind;
-  }
-  return count;
+  return sbSelectorSyntax(text);
 }
 
 /** Whether a class name or id looks machine-made, and so will not stay put. */
 export function looksGenerated(token: string): boolean {
-  const text = String(token);
-  if (text.length > 32) return true;
-  if (text.includes(":")) return true;
-  if (/\d{3,}/.test(text)) return true;
-  if (text.length >= 6 && /^[0-9a-f]+$/i.test(text) && /\d/.test(text)) return true;
-  for (const segment of text.split(/[-_.]/)) {
-    if (segment.length >= 5 && /[A-Za-z]/.test(segment) && /\d/.test(segment)) return true;
-    if (segment.length >= 5 && segment.length <= 12 && caseTransitions(segment) >= 3) return true;
-  }
-  return false;
+  return sbLooksGenerated(token);
 }
 
 const STATE_CLASS = /^(is|has)-|^(active|selected|open|opened|show|shown|hide|hidden|disabled|focus|focused|hover|hovered|loading|loaded|checked|current|collapsed|expanded|visible|invalid|valid|error|pressed|ng-.*)$/i;
@@ -231,14 +208,26 @@ function textOf(el: Element): string {
 }
 
 function labelFor(el: Element): string {
+  const associated = (el as HTMLInputElement).labels;
+  if (associated && associated.length > 0) {
+    for (let i = 0; i < associated.length; i++) {
+      const label = associated[i];
+      if (!label) continue;
+      const text = textOf(label);
+      if (text) return text;
+    }
+  }
   const doc = el.ownerDocument;
   const id = el.getAttribute("id");
   if (id) {
-    for (const label of doc.querySelectorAll("label")) {
-      if (label.getAttribute("for") === id) {
+    try {
+      const label = doc.querySelector(`label[for=${cssString(id)}]`);
+      if (label) {
         const text = textOf(label);
         if (text) return text;
       }
+    } catch {
+      // Fall through to ancestor label lookup.
     }
   }
   const wrapping = el.closest ? el.closest("label") : null;
@@ -380,10 +369,12 @@ function ancestorSegment(el: Element): { text: string; anchored: boolean } {
 
 function shortCss(el: Element, doc: Document): string | null {
   const tag = el.localName;
-  const plain = [tag, ...classSuffixes(el).map((c) => tag + c)];
+  const classes = classSuffixes(el);
+  const firstClass = classes[0];
+  const plain = [tag, ...classes.map((c) => tag + c)];
   for (const attr of attributeVariants(el)) {
     plain.push(tag + attr);
-    for (const c of classSuffixes(el).slice(0, 1)) plain.push(tag + c + attr);
+    if (firstClass !== undefined) plain.push(tag + firstClass + attr);
   }
   const nth = tag + nthOfType(el);
   const nthVariant = nth !== tag ? nth : null;
@@ -497,22 +488,25 @@ export function generateSelectors(el: Element, options: { document?: Document } 
     }
   }
 
-  const css = shortCss(el, doc);
-  if (css) add("css", "css", css, 1, { unique: true });
+  const uniqueHighPriority = candidates.filter((c) => c.unique && c.syntax !== "aria").length;
+  if (uniqueHighPriority < 2) {
+    const css = shortCss(el, doc);
+    if (css) add("css", "css", css, 1, { unique: true });
 
-  if (tag === "a" && el.hasAttribute("href") && text && text.length <= 80) {
-    let count = 0;
-    for (const a of doc.querySelectorAll("a")) if (textOf(a) === text) count++;
-    add("link-text", "link", `link=${text}`, count);
-  }
-  if (text && text.length <= 60 && !text.includes(" ")) {
-    const xp = `//${tagTest(el)}[normalize-space(.)=${xpathLiteral(text)}]`;
-    let count = countXPath(doc, xp);
-    if (count === null) {
-      count = 0;
-      for (const candidate of doc.getElementsByTagName(tag)) if (textOf(candidate) === text) count++;
+    if (tag === "a" && el.hasAttribute("href") && text && text.length <= 80) {
+      let count = 0;
+      for (const a of doc.querySelectorAll("a")) if (textOf(a) === text) count++;
+      add("link-text", "link", `link=${text}`, count);
     }
-    add("text", "xpath", xp, count);
+    if (text && text.length <= 60 && !text.includes("\u00a0")) {
+      const xp = `//${tagTest(el)}[normalize-space(.)=${xpathLiteral(text)}]`;
+      let count = countXPath(doc, xp);
+      if (count === null) {
+        count = 0;
+        for (const candidate of doc.getElementsByTagName(tag)) if (textOf(candidate) === text) count++;
+      }
+      add("text", "xpath", xp, count);
+    }
   }
 
   const path = pathXPath(el, doc);

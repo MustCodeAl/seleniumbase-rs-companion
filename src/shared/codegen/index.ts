@@ -1,11 +1,59 @@
-// One entry point for every export format.
+// One entry point for every export format, backed by the Rust+WASM engine (`crates/converter`).
 
-import { testIdent } from "../rust.ts";
 import type { Step } from "../steps.ts";
-import { basecaseProgram } from "./basecase.ts";
-import { cdpProgram } from "./cdp.ts";
-import type { Entry } from "./common.ts";
-import { type Viewport, toReplay } from "./replay.ts";
+import {
+  wasmBasecaseProgram,
+  wasmBasecaseStatements,
+  wasmCdpProgram,
+  wasmCdpStatements,
+  wasmFromReplay,
+  wasmGenerateCode,
+  wasmToReplay,
+} from "../wasm/loader.ts";
+
+/** How a program starts: a `#[tokio::test]` function, or `#[tokio::main]`. */
+export type Entry = "test" | "main";
+
+/** What the program generators take besides the steps. */
+export interface ProgramOptions {
+  entry?: Entry | undefined;
+  name?: string | undefined;
+}
+
+/** The size of the window a recording was made in. */
+interface Viewport {
+  width: number;
+  height: number;
+}
+
+/** One step of a DevTools Recorder user flow; `type` says which fields it has. */
+interface ReplayStep {
+  type: string;
+  [field: string]: unknown;
+}
+
+/** A DevTools Recorder user flow. */
+export interface ReplayRecording {
+  title: string;
+  steps: ReplayStep[];
+}
+
+/** What `toReplay` takes besides the steps. */
+export interface ReplayOptions {
+  title?: string | undefined;
+  viewport?: Viewport | undefined;
+}
+
+/** The statements of one `sb_cdp` step, without indentation, and the `sb_cdp` names they use. */
+export interface CdpStatements {
+  lines: string[];
+  imports: string[];
+}
+
+/** The statements of one `BaseCase` step, without indentation. */
+export interface BasecaseStatements {
+  lines: string[];
+}
 
 /** A generated file: what `generate` returns and the recorder exports. */
 export interface ExportedFile {
@@ -42,18 +90,40 @@ export interface GenerateOptions {
   viewport?: Viewport | undefined;
 }
 
-/** Export `steps` in a format. */
+/** Export `steps` in a format via the Rust+WASM engine. */
 export function generate(format: ExportFormat, steps: Step[], options: GenerateOptions = {}): ExportedFile {
-  const spec = FORMATS.find((f) => f.id === format);
-  if (!spec) throw new Error(`unknown export format ${JSON.stringify(format)}`);
-  const ident = testIdent(options.name ?? "", "recorded_test");
-  let text: string;
-  if (format === "cdp") {
-    text = cdpProgram(steps, { entry: options.entry, name: ident });
-  } else if (format === "basecase") {
-    text = basecaseProgram(steps, { entry: options.entry, name: ident });
-  } else {
-    text = `${JSON.stringify(toReplay(steps, { title: options.name || "Recording", viewport: options.viewport }), null, 2)}\n`;
-  }
-  return { filename: `${ident}.${spec.extension}`, mime: spec.mime, text };
+  const raw = wasmGenerateCode(String(format), JSON.stringify(steps), JSON.stringify(options));
+  return JSON.parse(raw) as ExportedFile;
+}
+
+/** Unindented `BaseCase` Rust statements for a single step. */
+export function basecaseStatements(step: Step): BasecaseStatements {
+  return JSON.parse(wasmBasecaseStatements(JSON.stringify(step))) as BasecaseStatements;
+}
+
+/** Full `BaseCase` Rust program for `steps`. */
+export function basecaseProgram(steps: Step[], options: ProgramOptions = {}): string {
+  return wasmBasecaseProgram(JSON.stringify(steps), JSON.stringify(options));
+}
+
+/** Unindented `sb_cdp` Rust statements and required imports for a single step. */
+export function cdpStatements(step: Step): CdpStatements {
+  return JSON.parse(wasmCdpStatements(JSON.stringify(step))) as CdpStatements;
+}
+
+/** Full `sb_cdp` Rust program for `steps`. */
+export function cdpProgram(steps: Step[], options: ProgramOptions = {}): string {
+  return wasmCdpProgram(JSON.stringify(steps), JSON.stringify(options));
+}
+
+/** A recording as a Chrome DevTools Recorder (`@puppeteer/replay`) user flow. */
+export function toReplay(steps: Step[], options: ReplayOptions = {}): ReplayRecording {
+  return JSON.parse(wasmToReplay(JSON.stringify(steps), JSON.stringify(options))) as ReplayRecording;
+}
+
+/** The steps of a Chrome DevTools Recorder (`@puppeteer/replay`) user flow. */
+export function fromReplay(recording: unknown): Step[] {
+  const serialized = JSON.stringify(recording);
+  if (serialized === undefined) return [];
+  return JSON.parse(wasmFromReplay(serialized)) as Step[];
 }

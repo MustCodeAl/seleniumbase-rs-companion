@@ -3,21 +3,17 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { buildDevtoolsCommand, parseDevtoolsJsonLine } from "../src/lib/devtools.ts";
+import { buildMcpClientConfigJson, parseMcpClientsOutput } from "../src/lib/mcp.ts";
 import {
-  buildDevtoolsCommand,
-  buildMcpClientConfigJson,
-  classifyArtifact,
-  formatBytes,
-  formatCommandPreview,
-  parseDevtoolsJsonLine,
-  parseMcpClientsOutput,
   parsePluginAuditJson,
   parsePluginListOutput,
   parsePluginSearchOutput,
-  parseTestListOutput,
+} from "../src/lib/plugins.ts";
+import {
+  formatCommandPreview,
   resolveBinaryPaths,
   resolveProxyAddress,
-  scanLatestLogs,
   SbrsError,
   stripAnsi,
   validateOptionalUrl,
@@ -25,6 +21,12 @@ import {
   validatePort,
   validateTestFilter,
 } from "../src/lib/sbrs.ts";
+import {
+  classifyArtifact,
+  formatBytes,
+  parseTestListOutput,
+  scanLatestLogs,
+} from "../src/lib/workspace.ts";
 
 describe("input validation and command builders", () => {
   it("builds devtools args for Chromium and Firefox without shell strings", () => {

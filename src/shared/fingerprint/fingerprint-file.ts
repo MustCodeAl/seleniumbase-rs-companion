@@ -1,4 +1,4 @@
-// A Fingerprint file as seleniumbase-rs 0.7 reads it (fingerprint API v2), and how it
+// A Fingerprint file as seleniumbase-rs 0.19 reads it (fingerprint API v2), and how it
 // compares with what a page sees. Nothing here touches the browser: the Page tab
 // reads a file the person picked, and this module checks it and lines it up with the
 // page's own report.
@@ -8,7 +8,7 @@
 // "natural", "random" and "off" (any case); a missing entry, a null and "natural" all
 // mean the browser's own value. "off" means something only for the settings listed
 // in `OFF_SETTINGS`, and the Rust side refuses it elsewhere. Version 1 was flat
-// (`screen_width`, `webgl_vendor`, a `flags` object); 0.5 and later refuse it and name the
+// (`screen_width`, `audio_inputs`, a `flags` object); 0.5 and later refuse it and name the
 // field, and so does this module, because a file it would read as "nothing to say"
 // would be a silent loss. The checks follow the Rust side's serde shapes, so a file
 // that passes here is one `Fingerprint` accepts (the e2e crate holds both to the
@@ -345,6 +345,39 @@ const mapOfText: Reader<Record<string, unknown>> = (v) => {
   return rec;
 };
 
+const languagesValue: Reader<string> = (v) => {
+  if (typeof v === "string") return ok(v);
+  if (Array.isArray(v)) {
+    const items = list(text)(v);
+    return items.ok ? ok(items.value.join(",")) : items;
+  }
+  return fail(`expected text or a list of text, found ${kindOf(v)}`);
+};
+
+const MEDIA_FEATURE_FIELDS: ReadonlyMap<string, Reader<unknown>> = new Map<string, Reader<unknown>>([
+  ["color_gamut", oneOf(["srgb", "p3", "rec2020"])],
+  ["color_scheme", oneOf(["light", "dark", "no-preference"])],
+  ["reduced_motion", flag],
+  ["reduced_transparency", flag],
+  ["contrast", oneOf(["no-preference", "more", "less", "custom"])],
+  ["forced_colors", flag],
+  ["dynamic_range", oneOf(["standard", "high"])],
+  ["pointer", oneOf(["fine", "coarse", "none"])],
+  ["hover", oneOf(["hover", "none"])],
+]);
+
+const mediaFeatures: Reader<Record<string, unknown>> = (v) => {
+  const rec = objectOf("a media_features object")(v);
+  if (!rec.ok) return rec;
+  for (const name of Object.keys(rec.value)) {
+    const reader = MEDIA_FEATURE_FIELDS.get(name);
+    if (!reader) return fail(`unknown member \`${name}\``);
+    const got = member(rec.value, name, reader);
+    if (!got.ok) return got;
+  }
+  return rec;
+};
+
 /** How two values of one setting compare; `same` is false for a difference, and `note` says where. */
 interface Outcome {
   same: boolean;
@@ -458,8 +491,9 @@ function compareDevices(file: DeviceCounts, page: DeviceCounts): Outcome {
 const showDevices = (d: DeviceCounts): string => `audio in ${d.audio_inputs}, audio out ${d.audio_outputs}, video in ${d.video_inputs}`;
 
 function compareHints(file: ClientHints, page: ClientHints): Outcome {
-  const brands = (list: ProbeBrand[]): string => JSON.stringify([...new Set(list.map((b) => `${b.brand} ${b.version}`))].sort());
-  const forms = (list: string[]): string => JSON.stringify([...list].sort());
+  const compareCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+  const brands = (list: ProbeBrand[]): string => JSON.stringify([...new Set(list.map((b) => `${b.brand} ${b.version}`))].sort(compareCodeUnits));
+  const forms = (list: string[]): string => JSON.stringify([...list].sort(compareCodeUnits));
   const parts: [string, string | boolean, string | boolean][] = [
     ["brands", brands(file.brands), brands(page.brands)],
     ["full_version_list", brands(file.full_version_list), brands(page.full_version_list)],
@@ -482,7 +516,12 @@ const showHints = (h: ClientHints): string =>
 const showProxy = (p: Record<string, unknown>): string => `${plainShow(p.type)}://${plainShow(p.host)}:${plainShow(p.port)} (credentials hidden)`;
 
 const BROWSERS = ["chromium", "firefox", "mobile_safari", "safari"] as const;
+const BROWSER_BRANDS = ["chrome", "chromium", "edge", "brave", "opera", "vivaldi", "firefox", "safari", "mobile_safari"] as const;
 const SYSTEMS = ["Windows", "Macos", "Linux", "Android", "ios", "ipados"] as const;
+const KEYBOARD_LAYOUTS = ["qwerty", "qwertz", "azerty"] as const;
+const CANVAS_NOISE = ["Natural", "Disabled", "Auto", "Persistent", "Mask", "Random", "Low"] as const;
+const AUDIO_NOISE = ["Natural", "Disabled", "Auto", "Persistent", "Mask", "Random"] as const;
+const WEBRTC_POLICIES = ["DisableNonProxiedUdp", "PublicAndPrivateInterfaces", "PublicInterfaceOnly"] as const;
 
 /**
  * The settings, in the order of seleniumbase-rs's `Fingerprint`. A setting with no `compare` is one a page
@@ -491,6 +530,7 @@ const SYSTEMS = ["Windows", "Macos", "Linux", "Android", "ios", "ipados"] as con
  */
 const ENTRIES: readonly Entry[] = [
   entry("browser_type", "Browser", oneOf(BROWSERS), { plain: true, strict: true, compare: named }),
+  entry("browser_brand", "Browser brand", oneOf(BROWSER_BRANDS), { plain: true }),
   entry("os_type", "Operating system", oneOf(SYSTEMS), { plain: true, compare: named }),
   entry("core_version", "Chromium major", u32, { plain: true, compare: equal }),
   entry("user_agent", "User agent", text, { compare: equal }),
@@ -503,14 +543,17 @@ const ENTRIES: readonly Entry[] = [
   entry("product_sub", "navigator.productSub", text, { compare: equal }),
   entry("build_id", "navigator.buildID", text, { noRandom: true, compare: equal }),
   entry("app_version", "navigator.appVersion", text, { compare: equal }),
+  entry("global_privacy_control", "Global Privacy Control", flag),
   entry("locale", "Locale", text, { compare: equal }),
-  entry("languages", "navigator.languages", text, { compare: sameLanguages }),
+  entry("languages", "navigator.languages", languagesValue, { compare: sameLanguages }),
   entry("accept_languages", "Accept-Language", text, { compare: sameLanguages }),
   entry("timezone", "Time zone", text, { compare: equal }),
+  entry("keyboard_layout", "Keyboard layout", oneOf(KEYBOARD_LAYOUTS)),
   entry("screen", "Screen", size, { show: showSize, compare: sameSize }),
   entry("avail_screen", "Available screen", size, { show: showSize, compare: sameSize }),
   entry("pixel_ratio", "Pixel ratio", real, { compare: close }),
   entry("color_depth", "Color depth", u32, { compare: equal }),
+  entry("media_features", "Media features", mediaFeatures),
   entry("webgl", "WebGL", glStrings, { show: showGl, compare: compareGl }),
   entry("media_devices", "Media devices", devices, { off: true, show: showDevices, compare: compareDevices }),
   entry("geolocation", "Geolocation", geolocation, { off: true }),
@@ -519,6 +562,7 @@ const ENTRIES: readonly Entry[] = [
   entry("webrtc", "WebRTC addresses", webrtc, { off: true }),
   entry("battery", "Battery", battery, { off: true }),
   entry("connection", "Network information", connection, { off: true }),
+  entry("storage_quota", "Storage quota (bytes)", u64),
   entry("speech_voices", "Speech voices", list(voice), { off: true }),
   entry("bluetooth", "Web Bluetooth", flag, { off: true }),
   entry("client_hints", "Client Hints", hints, { off: true, show: showHints, compare: compareHints }),
@@ -534,6 +578,12 @@ const OTHER: ReadonlyMap<string, { read: Reader<unknown>; nullable: boolean }> =
   ["save_service_worker", { read: flag, nullable: false }],
   ["custom_start_urls", { read: list(text), nullable: false }],
   ["cmd_params", { read: mapOfText, nullable: false }],
+  ["webgl_vendor", { read: text, nullable: true }],
+  ["webgl_renderer", { read: text, nullable: true }],
+  ["canvas_noise", { read: oneOf(CANVAS_NOISE), nullable: true }],
+  ["audio_noise", { read: oneOf(AUDIO_NOISE), nullable: true }],
+  ["webrtc_policy", { read: oneOf(WEBRTC_POLICIES), nullable: true }],
+  ["audio_sample_rate", { read: u32, nullable: true }],
 ]);
 
 /** The flat names of version 1 that a version 2 file does not have, and what replaced each. */
@@ -541,8 +591,6 @@ const V1: ReadonlyMap<string, string> = new Map([
   ["flags", "is gone: a setting is its value, \"random\" or \"off\", and how the claims are delivered is `policy`"],
   ["screen_width", "is now `screen`: { \"width\": ..., \"height\": ... }"],
   ["screen_height", "is now `screen`: { \"width\": ..., \"height\": ... }"],
-  ["webgl_vendor", "is now `webgl`: { \"vendor\": ..., \"renderer\": ... }"],
-  ["webgl_renderer", "is now `webgl`: { \"vendor\": ..., \"renderer\": ... }"],
   ["audio_inputs", "is now `media_devices`: { \"audio_inputs\": ..., \"audio_outputs\": ..., \"video_inputs\": ... }"],
   ["audio_outputs", "is now `media_devices`: { \"audio_inputs\": ..., \"audio_outputs\": ..., \"video_inputs\": ... }"],
   ["video_inputs", "is now `media_devices`: { \"audio_inputs\": ..., \"audio_outputs\": ..., \"video_inputs\": ... }"],
@@ -593,7 +641,7 @@ export function readFingerprint(json: unknown): Reading {
   }
   for (const key of keys) {
     if (!V1.has(key) && !BY_KEY.has(key) && !OTHER.has(key)) {
-      problems.push(`Unknown field \`${key}\`: it is not a setting of a seleniumbase-rs 0.7 Fingerprint.`);
+      problems.push(`Unknown field \`${key}\`: it is not a setting of a seleniumbase-rs 0.19 Fingerprint.`);
     }
   }
 

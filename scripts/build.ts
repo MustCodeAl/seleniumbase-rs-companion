@@ -92,7 +92,7 @@ function readJson<T = Json>(path: string): T {
 /** The features of the tree: every src/<name>/feature.json that is not disabled. */
 export function discoverFeatures(): Feature[] {
   const features: Feature[] = [];
-  for (const name of readdirSync(SRC).sort()) {
+  for (const name of readdirSync(SRC).sort((a, b) => a.localeCompare(b))) {
     const dir = join(SRC, name);
     if (NOT_FEATURES.has(name) || !statSync(dir).isDirectory()) continue;
     const file = join(dir, "feature.json");
@@ -142,7 +142,7 @@ export function mergeManifest(base: Json, extra: Json, where = "manifest"): Json
 
 function walk(dir: string): string[] {
   const out: string[] = [];
-  for (const entry of readdirSync(dir).sort()) {
+  for (const entry of readdirSync(dir).sort((a, b) => a.localeCompare(b))) {
     const path = join(dir, entry);
     if (statSync(path).isDirectory()) out.push(...walk(path));
     else out.push(path);
@@ -376,8 +376,10 @@ export async function build(options: BuildOptions = {}): Promise<BuildResult> {
   }
   rmSync(join(outRoot, ".gen"), { recursive: true, force: true });
   if (!options.quiet) {
-    for (const t of targets) console.log(`built ${relative(ROOT, t.dir)}${t.zip ? ` and ${relative(ROOT, t.zip)}` : ""}`);
-    console.log(`features: ${features.map((f) => f.name).join(", ")}`);
+    for (const t of targets) {
+      process.stdout.write(`built ${relative(ROOT, t.dir)}${t.zip ? ` and ${relative(ROOT, t.zip)}` : ""}\n`);
+    }
+    process.stdout.write(`features: ${features.map((f) => f.name).join(", ")}\n`);
   }
   return { targets, features: features.map((f) => f.name) };
 }
