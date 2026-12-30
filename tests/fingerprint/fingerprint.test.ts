@@ -174,6 +174,35 @@ describe("toFingerprint", () => {
     }
   });
 
+  test("desktop macOS Safari is detected as safari while Chromium forks remain chromium", () => {
+    const desktopSafari = toFingerprint({
+      navigator: {
+        userAgent:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+      },
+    });
+    expect(desktopSafari.browser_type).toBe("safari");
+    expect(desktopSafari.os_type).toBe("Macos");
+    expect(desktopSafari.core_version).toBe(18);
+
+    const mobileSafari = toFingerprint({
+      navigator: {
+        userAgent:
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+      },
+    });
+    expect(mobileSafari.browser_type).toBe("mobile_safari");
+
+    for (const ua of [
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36 Edg/135.0.0.0",
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36 OPR/119.0.0.0",
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36 Vivaldi/7.0",
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36 Brave/1.75",
+    ]) {
+      expect(toFingerprint({ navigator: { userAgent: ua } }).browser_type).toBe("chromium");
+    }
+  });
+
   // seleniumbase-rs 0.7.0 refuses a field it does not know (deny_unknown_fields), and its
   // screen, WebGL strings and media devices are one setting each, not flat numbers.
   test("only keys the Rust Fingerprint knows", () => {

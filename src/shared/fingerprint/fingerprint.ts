@@ -254,6 +254,7 @@ function mediaOf(media: ProbeMedia | null | undefined): MediaDeviceCounts | unde
 function browserType(ua: string): string {
   if (/Firefox\//.test(ua)) return "firefox";
   if (/(iPhone|iPad)/.test(ua) && /Safari\//.test(ua) && !/(CriOS|FxiOS|EdgiOS)/.test(ua)) return "mobile_safari";
+  if (/Safari\//.test(ua) && !/(Chrome|Chromium|Edg|OPR|Vivaldi|Brave)\//.test(ua)) return "safari";
   return "chromium";
 }
 

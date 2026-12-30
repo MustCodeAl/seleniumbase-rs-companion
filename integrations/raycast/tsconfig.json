@@ -13,6 +13,8 @@
       "node"
     ],
     "module": "commonjs",
+    "moduleResolution": "node",
+    "allowImportingTsExtensions": true,
     "target": "ES2023",
     "strict": true,
     "isolatedModules": true,

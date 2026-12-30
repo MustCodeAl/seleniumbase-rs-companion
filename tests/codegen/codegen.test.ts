@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { type ExportFormat, generate } from "../../src/shared/codegen/index.ts";
-import { cdpProgram, cdpStatements } from "../../src/shared/codegen/cdp.ts";
-import { basecaseProgram, basecaseStatements } from "../../src/shared/codegen/basecase.ts";
-import { fromReplay, toReplay } from "../../src/shared/codegen/replay.ts";
+import {
+  type ExportFormat,
+  basecaseProgram,
+  basecaseStatements,
+  cdpProgram,
+  cdpStatements,
+  fromReplay,
+  generate,
+  toReplay,
+} from "../../src/shared/codegen/index.ts";
 import { callsFor } from "../../src/shared/calls.ts";
 import { type Step, step, targetOf } from "../../src/shared/steps.ts";
 import { must } from "../support.ts";

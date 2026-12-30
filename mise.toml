@@ -27,8 +27,8 @@ description = "Type-check and run unit tests for the Raycast extension under int
 dir = "integrations/raycast"
 run = [
   "bun install --frozen-lockfile",
-  "npm run typecheck",
-  "npm test",
+  "bun run typecheck",
+  "bun run test",
 ]
 
 [tasks.typecheck]

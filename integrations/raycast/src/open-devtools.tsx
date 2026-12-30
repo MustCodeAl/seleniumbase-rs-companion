@@ -13,12 +13,14 @@ import {
 import { useState } from "react";
 import { loadExtensionConfig } from "./lib/preferences";
 import {
-  BROWSER_OPTIONS,
-  type BrowserId,
   buildDevtoolsCommand,
   type DevtoolsLaunchResult,
-  formatCommandPreview,
   launchDevtoolsSession,
+} from "./lib/devtools";
+import {
+  BROWSER_OPTIONS,
+  type BrowserId,
+  formatCommandPreview,
   PROXY_PRESETS,
   type ProxyPresetId,
   SbrsError,

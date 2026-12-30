@@ -6,10 +6,7 @@
 //
 // This is a Chromium feature (Chrome, Edge): Firefox has no Recorder.
 
-import { basecaseStatements } from "../shared/codegen/basecase.ts";
-import { cdpStatements } from "../shared/codegen/cdp.ts";
-import { generate } from "../shared/codegen/index.ts";
-import { fromReplay } from "../shared/codegen/replay.ts";
+import { basecaseStatements, cdpStatements, fromReplay, generate } from "../shared/codegen/index.ts";
 import { isRecord } from "../shared/guards.ts";
 import { type SelectorSyntax, selectorSyntax } from "../shared/selectors.ts";
 import type { Step } from "../shared/steps.ts";
@@ -68,6 +65,10 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function isInspectedExceptionInfo(value: unknown): value is InspectedExceptionInfo {
+  return isRecord(value) && (typeof value.isError === "boolean" || typeof value.isException === "boolean");
+}
+
 function evalInWindow(win: InspectedWindowLike, expression: string): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -85,7 +86,18 @@ function evalInWindow(win: InspectedWindowLike, expression: string): Promise<unk
       const ret = fn.call(win, expression, (result: unknown, exc?: InspectedExceptionInfo) => finish(result, exc));
       if (ret !== undefined && !settled) {
         Promise.resolve(ret).then(
-          (val) => finish(val),
+          (val) => {
+            if (
+              Array.isArray(val) &&
+              val.length === 2 &&
+              (val[1] === undefined || val[1] === null || isInspectedExceptionInfo(val[1]))
+            ) {
+              const [result, exc] = val;
+              finish(result, exc ?? undefined);
+            } else {
+              finish(val);
+            }
+          },
           (err: unknown) => {
             if (!settled) {
               settled = true;
@@ -124,17 +136,21 @@ async function pollUntil(
 function findElementExpr(selectors: SelectorSpec[]): string {
   return `((specs) => {
     for (const spec of specs) {
-      if (spec.syntax === "css") {
-        const el = document.querySelector(spec.value);
-        if (el) return el;
-      } else if (spec.syntax === "xpath") {
-        const res = document.evaluate(spec.value, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null);
-        if (res.singleNodeValue) return res.singleNodeValue;
-      } else if (spec.syntax === "link") {
-        const targetText = spec.value.replace(/^[a-z_]+=/, "").replace(/\\s+/g, " ").trim();
-        const links = Array.from(document.querySelectorAll("a"));
-        const match = links.find((a) => (a.textContent || "").replace(/\\s+/g, " ").trim() === targetText);
-        if (match) return match;
+      try {
+        if (spec.syntax === "css") {
+          const el = document.querySelector(spec.value);
+          if (el) return el;
+        } else if (spec.syntax === "xpath") {
+          const res = document.evaluate(spec.value, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null);
+          if (res.singleNodeValue) return res.singleNodeValue;
+        } else if (spec.syntax === "link") {
+          const targetText = spec.value.replace(/^[a-z_]+=/, "").replace(/\\s+/g, " ").trim();
+          const links = Array.from(document.querySelectorAll("a"));
+          const match = links.find((a) => (a.textContent || "").replace(/\\s+/g, " ").trim() === targetText);
+          if (match) return match;
+        }
+      } catch {
+        // Ignore malformed candidate selector syntax and continue to remaining candidates.
       }
     }
     return null;

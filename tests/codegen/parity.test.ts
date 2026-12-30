@@ -7,8 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { basecaseProgram } from "../../src/shared/codegen/basecase.ts";
-import { cdpProgram } from "../../src/shared/codegen/cdp.ts";
+import { basecaseProgram, cdpProgram } from "../../src/shared/codegen/index.ts";
 import { type Step, step, targetOf } from "../../src/shared/steps.ts";
 
 /** One action of tests/golden/parity-actions.json, as `ActionRecorder::record` takes it. */

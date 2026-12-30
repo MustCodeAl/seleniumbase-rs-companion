@@ -14,9 +14,7 @@ import { useCallback, useEffect, useState } from "react";
 import { loadExtensionConfig } from "./lib/preferences";
 import {
   type CommandResult,
-  discoverLocalTargets,
   formatCommandPreview,
-  type LocalTestTarget,
   PROXY_PRESETS,
   type ProxyPresetId,
   resolveProxyAddress,
@@ -25,6 +23,7 @@ import {
   TEST_RUN_TIMEOUT_MS,
   validateTestFilter,
 } from "./lib/sbrs";
+import { discoverLocalTargets, type LocalTestTarget } from "./lib/workspace";
 
 interface RunOutputState {
   targetLabel: string;
@@ -153,6 +152,112 @@ function TestExecutionDetail(props: {
   );
 }
 
+function buildTestRunArgs(
+  target: LocalTestTarget,
+  proxyPreset: ProxyPresetId,
+  headless: boolean,
+): string[] {
+  const args: string[] = [];
+  const proxy = resolveProxyAddress(proxyPreset);
+  if (proxy) {
+    args.push("--proxy", proxy);
+  }
+  args.push(headless ? "--headless" : "--headed");
+  if (target.kind === "scenario" && target.filePath) {
+    args.push("run-scenario", "--file", target.filePath);
+  } else {
+    args.push("test", target.name, "--no-capture");
+  }
+  return args;
+}
+
+function TargetListSection(props: {
+  title: string;
+  targets: LocalTestTarget[];
+  sbrsBin: string;
+  proxyPreset: ProxyPresetId;
+  onLaunch: (target: LocalTestTarget, headless: boolean) => void;
+  onRefresh: () => Promise<void>;
+}) {
+  if (props.targets.length === 0) {
+    return null;
+  }
+  return (
+    <List.Section title={props.title}>
+      {props.targets.map((target) => {
+        const isScenario = target.kind === "scenario";
+        const headlessCmd = formatCommandPreview(
+          props.sbrsBin,
+          buildTestRunArgs(target, props.proxyPreset, true),
+        );
+        const label = isScenario ? "Scenario" : "Test";
+        return (
+          <List.Item
+            key={target.id}
+            icon={
+              isScenario
+                ? { source: Icon.Document, tintColor: Color.Blue }
+                : { source: Icon.CheckCircle, tintColor: Color.Green }
+            }
+            title={target.name}
+            subtitle={target.subtitle}
+            accessories={[{ tag: isScenario ? "Scenario" : "Cargo Test" }]}
+            actions={
+              <ActionPanel>
+                <Action
+                  title={`Run ${label} (Headless)`}
+                  icon={Icon.Play}
+                  onAction={() => props.onLaunch(target, true)}
+                />
+                <Action
+                  title={`Run ${label} (Visible)`}
+                  icon={Icon.Eye}
+                  onAction={() => props.onLaunch(target, false)}
+                />
+                <Action.CopyToClipboard title="Copy Command" content={headlessCmd} />
+                {isScenario && target.filePath ? (
+                  <Action.ShowInFinder title="Reveal Scenario in Finder" path={target.filePath} />
+                ) : null}
+                <Action title="Refresh Targets" icon={Icon.ArrowClockwise} onAction={props.onRefresh} />
+              </ActionPanel>
+            }
+          />
+        );
+      })}
+    </List.Section>
+  );
+}
+
+function RunFilterSection(props: {
+  query: string;
+  onRunFilter: (rawFilter: string, headless: boolean) => Promise<void>;
+}) {
+  const run = (headless: boolean) => {
+    props.onRunFilter(props.query, headless).catch((err: unknown) => {
+      showToast({
+        style: Toast.Style.Failure,
+        title: "Failed to launch test filter",
+        message: err instanceof Error ? err.message : String(err),
+      }).catch((toastErr: unknown) => console.error(toastErr));
+    });
+  };
+  return (
+    <List.Section title="Run Filter Directly">
+      <List.Item
+        icon={Icon.Play}
+        title={`Run sbrs test "${props.query}"`}
+        subtitle="Execute matching Rust tests in workspace"
+        actions={
+          <ActionPanel>
+            <Action title="Run Headless" icon={Icon.Play} onAction={() => run(true)} />
+            <Action title="Run Visible Browser" icon={Icon.Eye} onAction={() => run(false)} />
+          </ActionPanel>
+        }
+      />
+    </List.Section>
+  );
+}
+
 export default function RunTestsCommand() {
   const config = loadExtensionConfig();
   const { push } = useNavigation();
@@ -198,23 +303,8 @@ export default function RunTestsCommand() {
     });
   }, [loadTargets]);
 
-  const buildRunArgs = (target: LocalTestTarget, headless: boolean): string[] => {
-    const args: string[] = [];
-    const proxy = resolveProxyAddress(proxyPreset);
-    if (proxy) {
-      args.push("--proxy", proxy);
-    }
-    args.push(headless ? "--headless" : "--headed");
-    if (target.kind === "scenario" && target.filePath) {
-      args.push("run-scenario", "--file", target.filePath);
-    } else {
-      args.push("test", target.name, "--no-capture");
-    }
-    return args;
-  };
-
   const launchTarget = (target: LocalTestTarget, headless: boolean) => {
-    const args = buildRunArgs(target, headless);
+    const args = buildTestRunArgs(target, proxyPreset, headless);
     const preview = formatCommandPreview(config.sbrsBin, args);
     push(
       <TestExecutionDetail
@@ -347,113 +437,26 @@ export default function RunTestsCommand() {
       ) : null}
 
       {!errorState && trimmedSearch ? (
-        <List.Section title="Run Filter Directly">
-          <List.Item
-            icon={Icon.Play}
-            title={`Run sbrs test "${trimmedSearch}"`}
-            subtitle="Execute matching Rust tests in workspace"
-            actions={
-              <ActionPanel>
-                <Action
-                  title="Run Headless"
-                  icon={Icon.Play}
-                  onAction={() => {
-                    launchCustomFilter(trimmedSearch, true).catch((err: unknown) => {
-                      showToast({
-                        style: Toast.Style.Failure,
-                        title: "Failed to launch test filter",
-                        message: err instanceof Error ? err.message : String(err),
-                      }).catch((toastErr: unknown) => console.error(toastErr));
-                    });
-                  }}
-                />
-                <Action
-                  title="Run Visible Browser"
-                  icon={Icon.Eye}
-                  onAction={() => {
-                    launchCustomFilter(trimmedSearch, false).catch((err: unknown) => {
-                      showToast({
-                        style: Toast.Style.Failure,
-                        title: "Failed to launch test filter",
-                        message: err instanceof Error ? err.message : String(err),
-                      }).catch((toastErr: unknown) => console.error(toastErr));
-                    });
-                  }}
-                />
-              </ActionPanel>
-            }
-          />
-        </List.Section>
+        <RunFilterSection query={trimmedSearch} onRunFilter={launchCustomFilter} />
       ) : null}
 
-      {scenarios.length > 0 ? (
-        <List.Section title={`JSON Scenarios (${scenarios.length})`}>
-          {scenarios.map((target) => {
-            const headlessCmd = formatCommandPreview(config.sbrsBin, buildRunArgs(target, true));
-            return (
-              <List.Item
-                key={target.id}
-                icon={{ source: Icon.Document, tintColor: Color.Blue }}
-                title={target.name}
-                subtitle={target.subtitle}
-                accessories={[{ tag: "Scenario" }]}
-                actions={
-                  <ActionPanel>
-                    <Action
-                      title="Run Scenario (Headless)"
-                      icon={Icon.Play}
-                      onAction={() => launchTarget(target, true)}
-                    />
-                    <Action
-                      title="Run Scenario (Visible)"
-                      icon={Icon.Eye}
-                      onAction={() => launchTarget(target, false)}
-                    />
-                    <Action.CopyToClipboard title="Copy Command" content={headlessCmd} />
-                    {target.filePath ? (
-                      <Action.ShowInFinder title="Reveal Scenario in Finder" path={target.filePath} />
-                    ) : null}
-                    <Action title="Refresh Targets" icon={Icon.ArrowClockwise} onAction={loadTargets} />
-                  </ActionPanel>
-                }
-              />
-            );
-          })}
-        </List.Section>
-      ) : null}
+      <TargetListSection
+        title={`JSON Scenarios (${scenarios.length})`}
+        targets={scenarios}
+        sbrsBin={config.sbrsBin}
+        proxyPreset={proxyPreset}
+        onLaunch={launchTarget}
+        onRefresh={loadTargets}
+      />
 
-      {rustTests.length > 0 ? (
-        <List.Section title={`Rust Tests (${rustTests.length})`}>
-          {rustTests.map((target) => {
-            const headlessCmd = formatCommandPreview(config.sbrsBin, buildRunArgs(target, true));
-            return (
-              <List.Item
-                key={target.id}
-                icon={{ source: Icon.CheckCircle, tintColor: Color.Green }}
-                title={target.name}
-                subtitle={target.subtitle}
-                accessories={[{ tag: "Cargo Test" }]}
-                actions={
-                  <ActionPanel>
-                    <Action
-                      title="Run Test (Headless)"
-                      icon={Icon.Play}
-                      onAction={() => launchTarget(target, true)}
-                    />
-                    <Action
-                      title="Run Test (Visible)"
-                      icon={Icon.Eye}
-                      onAction={() => launchTarget(target, false)}
-                    />
-                    <Action.CopyToClipboard title="Copy Command" content={headlessCmd} />
-                    <Action title="Refresh Targets" icon={Icon.ArrowClockwise} onAction={loadTargets} />
-                  </ActionPanel>
-                }
-              />
-            );
-          })}
-        </List.Section>
-      ) : null}
+      <TargetListSection
+        title={`Rust Tests (${rustTests.length})`}
+        targets={rustTests}
+        sbrsBin={config.sbrsBin}
+        proxyPreset={proxyPreset}
+        onLaunch={launchTarget}
+        onRefresh={loadTargets}
+      />
     </List>
   );
 }

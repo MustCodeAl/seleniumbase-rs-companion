@@ -107,21 +107,69 @@ describe("reading a file", () => {
 
   test("the old flat shape is refused with a message that names each old field and what replaced it", () => {
     const problems = problemsOf(
-      readFingerprintText('{ "os_type": "Windows", "screen_width": 1920, "screen_height": 1080, "webgl_vendor": "V", "flags": {} }'),
+      readFingerprintText('{ "os_type": "Windows", "screen_width": 1920, "screen_height": 1080, "audio_inputs": 1, "flags": {} }'),
     );
     expect(problems).toHaveLength(1);
     const message = must(problems[0]);
     expect(message).toContain("old flat shape");
     expect(message).toContain("0.5 and later refuse");
-    for (const field of ["`screen_width`", "`screen_height`", "`webgl_vendor`", "`flags`"]) {
+    for (const field of ["`screen_width`", "`screen_height`", "`audio_inputs`", "`flags`"]) {
       expect(message).toContain(field);
     }
     expect(message).toContain("`screen`");
-    expect(message).toContain("`webgl`");
+    expect(message).toContain("`media_devices`");
   });
 
   test("a field that no version has is named", () => {
-    expect(problemsOf(readFingerprint({ speed: 9 }))).toEqual(["Unknown field `speed`: it is not a setting of a seleniumbase-rs 0.7 Fingerprint."]);
+    expect(problemsOf(readFingerprint({ speed: 9 }))).toEqual(["Unknown field `speed`: it is not a setting of a seleniumbase-rs 0.19 Fingerprint."]);
+  });
+
+  test("accepts seleniumbase-rs 0.19 Fields schema and array languages", () => {
+    const file = accepted(
+      readFingerprint({
+        browser_type: "chromium",
+        browser_brand: "brave",
+        global_privacy_control: true,
+        languages: ["en-US", "en"],
+        keyboard_layout: "qwerty",
+        media_features: {
+          color_gamut: "p3",
+          color_scheme: "dark",
+          reduced_motion: false,
+          reduced_transparency: false,
+          contrast: "no-preference",
+          forced_colors: false,
+          dynamic_range: "high",
+          pointer: "fine",
+          hover: "hover",
+        },
+        storage_quota: 107_374_182_400,
+        webgl_vendor: "Google Inc. (Apple)",
+        webgl_renderer: "ANGLE (Apple, Apple M1)",
+        canvas_noise: "Persistent",
+        audio_noise: "Random",
+        webrtc_policy: "DisableNonProxiedUdp",
+        audio_sample_rate: 48_000,
+      }),
+    );
+    expect(file.settings.map((s) => s.key)).toEqual([
+      "browser_type",
+      "browser_brand",
+      "global_privacy_control",
+      "languages",
+      "keyboard_layout",
+      "media_features",
+      "storage_quota",
+    ]);
+    expect(file.other).toEqual([
+      "webgl_vendor",
+      "webgl_renderer",
+      "canvas_noise",
+      "audio_noise",
+      "webrtc_policy",
+      "audio_sample_rate",
+    ]);
+    expect(row(compare({ languages: ["en-US", "en"] }), "languages").verdict).toBe("match");
   });
 
   test("prototype names are unknown fields, not settings", () => {

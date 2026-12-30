@@ -1,7 +1,6 @@
 // Types for the in-browser test script converter.
 
-import type { Entry } from "../codegen/common.ts";
-import type { ExportedFile } from "../codegen/index.ts";
+import type { Entry, ExportedFile } from "../codegen/index.ts";
 import type { Step } from "../steps.ts";
 
 export type SourceFormat = "auto" | "selenium-ide" | "playwright" | "puppeteer" | "python-sb";

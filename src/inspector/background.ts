@@ -7,17 +7,54 @@ import { toFingerprint } from "../shared/fingerprint/fingerprint.ts";
 import { isRecord } from "../shared/guards.ts";
 import { MSG } from "../shared/protocol.ts";
 import type { PickResult } from "../shared/pickview.ts";
-import { createStreamEvent, type StreamEvent } from "../shared/streamer.ts";
+import { createStreamEvent, type StreamEvent } from "../shared/browser/streamer.ts";
 import { broadcast, registerHandler } from "../background/router.ts";
-import { accessError, injectFiles, session, set, stored } from "../background/store.ts";
+import { accessError, injectFiles, makeLock, session, set, stored } from "../background/store.ts";
 import { probePage } from "./probe.ts";
 
 const K_LAST = "inspector.last";
+const K_STREAM_ACTIVE = "inspector.stream.active";
+const K_STREAM_BUFFERS = "inspector.stream.buffers";
 const MAX_RESULT_BYTES = 200_000;
 const MAX_STREAM_BUFFER = 200;
 
+const streamLocked = makeLock();
+let streamHydrated = false;
 const streamBuffers = new Map<number, StreamEvent[]>();
 const activeStreamTabs = new Set<number>();
+
+async function ensureStreamHydrated(): Promise<void> {
+  if (streamHydrated) return;
+  const raw = await session.get([K_STREAM_ACTIVE, K_STREAM_BUFFERS]);
+  const storedActive = raw[K_STREAM_ACTIVE];
+  if (Array.isArray(storedActive)) {
+    for (const id of storedActive) {
+      if (typeof id === "number") activeStreamTabs.add(id);
+    }
+  }
+  const storedBuffers = raw[K_STREAM_BUFFERS];
+  if (isRecord(storedBuffers)) {
+    for (const [key, value] of Object.entries(storedBuffers)) {
+      const tid = Number(key);
+      if (Number.isInteger(tid) && Array.isArray(value)) {
+        streamBuffers.set(tid, (value as StreamEvent[]).slice(-MAX_STREAM_BUFFER));
+      }
+    }
+  }
+  streamHydrated = true;
+}
+
+async function persistActiveStreamTabs(): Promise<void> {
+  await set(session, K_STREAM_ACTIVE, [...activeStreamTabs]);
+}
+
+async function persistStreamBuffers(): Promise<void> {
+  const serialized: Record<string, StreamEvent[]> = {};
+  for (const [tid, events] of streamBuffers.entries()) {
+    if (events.length > 0) serialized[String(tid)] = events;
+  }
+  await set(session, K_STREAM_BUFFERS, serialized);
+}
 
 /** The fields `renderPick` reads: a stored pick that lacks them would throw in the panel. */
 function isPickResult(value: unknown): value is PickResult {
@@ -52,7 +89,7 @@ registerHandler(
   "content",
 );
 
-registerHandler(MSG.INSPECTOR_CANCELLED, async () => ({}), "content");
+registerHandler(MSG.INSPECTOR_CANCELLED, () => ({}), "content");
 
 registerHandler(MSG.INSPECTOR_PROBE, async ({ tabId }) => {
   if (typeof tabId !== "number") throw new Error("inspector/probe needs a tabId");
@@ -243,71 +280,106 @@ function inPageBridge(tid: number): void {
   });
 }
 
-registerHandler(MSG.STREAM_START, async ({ tabId }) => {
-  if (typeof tabId !== "number") throw new Error("stream/start needs tabId");
-  activeStreamTabs.add(tabId);
-  const tab = await ext.tabs.get(tabId);
-  try {
-    await ext.scripting.executeScript({
-      target: { tabId },
-      world: "MAIN",
-      func: inPageMonitor,
-    });
-    await ext.scripting.executeScript({
-      target: { tabId },
-      func: inPageBridge,
-      args: [tabId],
-    });
-  } catch (err) {
-    activeStreamTabs.delete(tabId);
-    throw new Error(accessError(err, tab.url));
-  }
-  const events = streamBuffers.get(tabId) ?? [];
-  return { active: true, count: events.length };
-});
+registerHandler(MSG.STREAM_START, ({ tabId }) =>
+  streamLocked(async () => {
+    if (typeof tabId !== "number") throw new Error("stream/start needs tabId");
+    await ensureStreamHydrated();
+    activeStreamTabs.add(tabId);
+    const tab = await ext.tabs.get(tabId);
+    try {
+      await ext.scripting.executeScript({
+        target: { tabId },
+        world: "MAIN",
+        func: inPageMonitor,
+      });
+      await ext.scripting.executeScript({
+        target: { tabId },
+        func: inPageBridge,
+        args: [tabId],
+      });
+    } catch (err) {
+      activeStreamTabs.delete(tabId);
+      await persistActiveStreamTabs();
+      throw new Error(accessError(err, tab.url));
+    }
+    await persistActiveStreamTabs();
+    const events = streamBuffers.get(tabId) ?? [];
+    return { active: true, count: events.length };
+  }),
+);
 
-registerHandler(MSG.STREAM_STOP, async ({ tabId }) => {
-  if (typeof tabId === "number") activeStreamTabs.delete(tabId);
-  return { active: false };
-});
+registerHandler(MSG.STREAM_STOP, ({ tabId }) =>
+  streamLocked(async () => {
+    await ensureStreamHydrated();
+    if (typeof tabId === "number" && activeStreamTabs.delete(tabId)) {
+      await persistActiveStreamTabs();
+    }
+    return { active: false };
+  }),
+);
 
-registerHandler(MSG.STREAM_POLL, async ({ tabId }) => {
-  const tid = typeof tabId === "number" ? tabId : 0;
-  return { events: streamBuffers.get(tid) ?? [] };
-});
+registerHandler(MSG.STREAM_POLL, ({ tabId }) =>
+  streamLocked(async () => {
+    await ensureStreamHydrated();
+    const tid = typeof tabId === "number" ? tabId : 0;
+    return { events: streamBuffers.get(tid) ?? [] };
+  }),
+);
 
-registerHandler(MSG.STREAM_CLEAR, async ({ tabId }) => {
-  if (typeof tabId === "number") {
-    streamBuffers.set(tabId, []);
-  }
-  return { ok: true };
-});
+registerHandler(MSG.STREAM_CLEAR, ({ tabId }) =>
+  streamLocked(async () => {
+    await ensureStreamHydrated();
+    if (typeof tabId === "number") {
+      streamBuffers.delete(tabId);
+      await persistStreamBuffers();
+    }
+    return { ok: true };
+  }),
+);
 
 registerHandler(
   MSG.STREAM_EMIT,
-  async ({ tabId, eventData }) => {
-    if (typeof tabId !== "number" || !isRecord(eventData)) return { ok: false };
-    if (!activeStreamTabs.has(tabId)) return { ok: false };
-    const category = typeof eventData.category === "string" ? (eventData.category as StreamEvent["category"]) : "bidi";
-    const method = typeof eventData.method === "string" ? eventData.method : "Event";
-    const summary = typeof eventData.summary === "string" ? eventData.summary : "";
+  ({ tabId, eventData }) =>
+    streamLocked(async () => {
+      if (typeof tabId !== "number" || !isRecord(eventData)) return { ok: false };
+      await ensureStreamHydrated();
+      if (!activeStreamTabs.has(tabId)) return { ok: false };
+      const category = typeof eventData.category === "string" ? (eventData.category as StreamEvent["category"]) : "bidi";
+      const method = typeof eventData.method === "string" ? eventData.method : "Event";
+      const summary = typeof eventData.summary === "string" ? eventData.summary : "";
 
-    const event = createStreamEvent(tabId, category, method, summary, eventData as Partial<StreamEvent>);
-    let buf = streamBuffers.get(tabId);
-    if (!buf) {
-      buf = [];
-      streamBuffers.set(tabId, buf);
-    }
-    buf.push(event);
-    if (buf.length > MAX_STREAM_BUFFER) buf.shift();
+      const event = createStreamEvent(tabId, category, method, summary, eventData as Partial<StreamEvent>);
+      let buf = streamBuffers.get(tabId);
+      if (!buf) {
+        buf = [];
+        streamBuffers.set(tabId, buf);
+      }
+      buf.push(event);
+      if (buf.length > MAX_STREAM_BUFFER) buf.shift();
 
-    await broadcast(MSG.STREAM_EVENT, { event });
-    return { ok: true };
-  },
+      await Promise.all([persistStreamBuffers(), broadcast(MSG.STREAM_EVENT, { event })]);
+      return { ok: true };
+    }),
   "any",
 );
 
+/** Reset in-memory stream cache so tests can verify cold MV3 service-worker hydration from `storage.session`. */
+export function resetInspectorStreamCacheForTest(): void {
+  streamHydrated = false;
+  streamBuffers.clear();
+  activeStreamTabs.clear();
+}
+
 ext.tabs.onRemoved.addListener((tabId) => {
-  streamBuffers.delete(tabId);
-  activeStreamTabs.delete(tabId);
+  if (!streamHydrated) return;
+  streamLocked(async () => {
+    const hadBuffer = streamBuffers.delete(tabId);
+    const hadActive = activeStreamTabs.delete(tabId);
+    if (hadActive || hadBuffer) {
+      await Promise.all([
+        hadActive ? persistActiveStreamTabs() : Promise.resolve(),
+        hadBuffer ? persistStreamBuffers() : Promise.resolve(),
+      ]);
+    }
+  }).catch(() => {});
 });

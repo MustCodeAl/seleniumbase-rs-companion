@@ -43,6 +43,60 @@ interface Overlay {
   panel: HTMLDivElement | null;
 }
 
+function elementLabel(el: Element): string {
+  const id = el.getAttribute("id");
+  const classes = (el.getAttribute("class") || "").split(/\s+/).filter(Boolean).slice(0, 2);
+  return el.localName + (id ? `#${id}` : "") + classes.map((c) => `.${c}`).join("");
+}
+
+function describePickedElement(el: Element, pageArena: PageArenaResult): PickResult {
+  const generated = generateSelectors(el);
+  const best = generated.best;
+  const info = { tag: generated.tag, inputType: generated.inputType, text: generated.text };
+  return {
+    at: Date.now(),
+    url: location.href,
+    title: document.title,
+    tag: generated.tag,
+    role: generated.role,
+    name: generated.name,
+    text: generated.text,
+    inputType: generated.inputType,
+    candidates: generated.candidates,
+    best: best ? best.value : null,
+    calls: best ? callsFor(best.value, info) : [],
+    pageArena,
+  };
+}
+
+function createOverlayHost(): Overlay {
+  const host = document.createElement("sbrs-inspector");
+  host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;";
+  const shadow = host.attachShadow({ mode: "closed" });
+  try {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(CSS);
+    shadow.adoptedStyleSheets = [sheet];
+  } catch {
+    shadow.append(h("style", { text: CSS }));
+  }
+  const highlight = h("div", { class: "hl" });
+  const tip = h("div", { class: "tip" });
+  highlight.hidden = true;
+  tip.hidden = true;
+  shadow.append(highlight, tip);
+  document.documentElement.append(host);
+  return { host, shadow, highlight, tip, panel: null };
+}
+
+function sendInspectorMessage(type: string, payload: Record<string, unknown>): void {
+  try {
+    ext.runtime.sendMessage<Message, unknown>(message(type, payload)).catch(() => null);
+  } catch {
+    // extension reloaded under page
+  }
+}
+
 function create(): NonNullable<Window["__sbrsInspector"]> {
   let overlay: Overlay | null = null;
   let picking = false;
@@ -68,40 +122,10 @@ function create(): NonNullable<Window["__sbrsInspector"]> {
     return cached;
   }
 
-  const send = (type: string, payload: Record<string, unknown>): Promise<unknown> => {
-    try {
-      return ext.runtime.sendMessage<Message, unknown>(message(type, payload)).catch(() => null);
-    } catch {
-      return Promise.resolve(null);
-    }
-  };
-
   function ensureHost(): Overlay {
     if (overlay && overlay.host.isConnected) return overlay;
-    const host = document.createElement("sbrs-inspector");
-    host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;";
-    const shadow = host.attachShadow({ mode: "closed" });
-    try {
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(CSS);
-      shadow.adoptedStyleSheets = [sheet];
-    } catch {
-      shadow.append(h("style", { text: CSS }));
-    }
-    const highlight = h("div", { class: "hl" });
-    const tip = h("div", { class: "tip" });
-    highlight.hidden = true;
-    tip.hidden = true;
-    shadow.append(highlight, tip);
-    document.documentElement.append(host);
-    overlay = { host, shadow, highlight, tip, panel: null };
+    overlay = createOverlayHost();
     return overlay;
-  }
-
-  function label(el: Element): string {
-    const id = el.getAttribute("id");
-    const classes = (el.getAttribute("class") || "").split(/\s+/).filter(Boolean).slice(0, 2);
-    return el.localName + (id ? `#${id}` : "") + classes.map((c) => `.${c}`).join("");
   }
 
   // The element a pick lands on: the control under the pointer (the button, not the
@@ -136,7 +160,7 @@ function create(): NonNullable<Window["__sbrsInspector"]> {
     Object.assign(highlight.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
     const pa = getPageArena(el);
     const savingsStr = pa.savingsPercent > 0 ? `-${pa.savingsPercent}%` : "0%";
-    tip.textContent = `${label(el)} [~${pa.rawTokens} tok -> ~${pa.markdownTokens} tok (${savingsStr})]`;
+    tip.textContent = `${elementLabel(el)} [~${pa.rawTokens} tok -> ~${pa.markdownTokens} tok (${savingsStr})]`;
     Object.assign(tip.style, { left: `${Math.max(0, r.left)}px`, top: `${r.top > 24 ? r.top - 22 : r.bottom + 4}px` });
     highlight.hidden = false;
     tip.hidden = false;
@@ -171,7 +195,7 @@ function create(): NonNullable<Window["__sbrsInspector"]> {
     event.stopImmediatePropagation();
     const wasPicking = picking;
     stop();
-    void send(MSG.INSPECTOR_CANCELLED, { picking: wasPicking });
+    sendInspectorMessage(MSG.INSPECTOR_CANCELLED, { picking: wasPicking });
   }
 
   const POINTER_EVENTS = ["pointerdown", "pointerup", "mousedown", "mouseup", "dblclick", "contextmenu", "auxclick"];
@@ -188,27 +212,6 @@ function create(): NonNullable<Window["__sbrsInspector"]> {
     document.removeEventListener("click", onClick, true);
     document.removeEventListener("keydown", onKey, true);
     for (const type of POINTER_EVENTS) document.removeEventListener(type, swallow, true);
-  }
-
-  function describeElement(el: Element): PickResult {
-    const generated = generateSelectors(el);
-    const best = generated.best;
-    const info = { tag: generated.tag, inputType: generated.inputType, text: generated.text };
-    const pageArena = getPageArena(el);
-    return {
-      at: Date.now(),
-      url: location.href,
-      title: document.title,
-      tag: generated.tag,
-      role: generated.role,
-      name: generated.name,
-      text: generated.text,
-      inputType: generated.inputType,
-      candidates: generated.candidates,
-      best: best ? best.value : null,
-      calls: best ? callsFor(best.value, info) : [],
-      pageArena,
-    };
   }
 
   function showPanel(result: PickResult): void {
@@ -236,10 +239,10 @@ function create(): NonNullable<Window["__sbrsInspector"]> {
       overlay.highlight.hidden = true;
       overlay.tip.hidden = true;
     }
-    const result = describeElement(el);
+    const result = describePickedElement(el, getPageArena(el));
     pageArenaCache = new WeakMap();
     showPanel(result);
-    void send(MSG.INSPECTOR_PICKED, { result });
+    sendInspectorMessage(MSG.INSPECTOR_PICKED, { result });
   }
 
   function start(): void {

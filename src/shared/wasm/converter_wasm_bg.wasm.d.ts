@@ -1,0 +1,22 @@
+/* eslint-disable -- auto-generated wasm-bindgen TypeScript declarations */
+export const memory: WebAssembly.Memory;
+export const basecase_program_wasm: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+export const basecase_statements_wasm: (a: number, b: number) => [number, number, number, number];
+export const cdp_program_wasm: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+export const cdp_statements_wasm: (a: number, b: number) => [number, number, number, number];
+export const comment_text_wasm: (a: number, b: number) => [number, number];
+export const convert_script_wasm: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+export const detect_format_wasm: (a: number, b: number) => [number, number];
+export const env_name_wasm: (a: number, b: number) => [number, number];
+export const fn_ident_wasm: (a: number, b: number) => [number, number];
+export const from_replay_wasm: (a: number, b: number) => [number, number, number, number];
+export const generate_code_wasm: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
+export const rust_str_wasm: (a: number, b: number) => [number, number];
+export const test_ident_wasm: (a: number, b: number, c: number, d: number) => [number, number];
+export const to_replay_wasm: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+export const __wbindgen_externrefs: WebAssembly.Table;
+export const __wbindgen_malloc: (a: number, b: number) => number;
+export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+export const __wbindgen_free: (a: number, b: number, c: number) => void;
+export const __externref_table_dealloc: (a: number) => void;
+export const __wbindgen_start: () => void;

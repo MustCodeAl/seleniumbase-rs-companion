@@ -5,7 +5,7 @@ import { h } from "../../shared/browser/dom.ts";
 import { downloadFile } from "../../shared/download.ts";
 import { errorText } from "../../shared/guards.ts";
 import { MSG, isMessage, type Message } from "../../shared/protocol.ts";
-import type { StreamEvent } from "../../shared/streamer.ts";
+import type { StreamEvent } from "../../shared/browser/streamer.ts";
 import { copyButton } from "../../shared/pickview.ts";
 import { registerView } from "../registry.ts";
 import { ext } from "../../shared/browser/api.ts";
@@ -379,7 +379,11 @@ registerView({
       networkCount = 0;
       expandedId = null;
       expandedDetail = null;
-      if (activeTabId !== null) void ctx.call(MSG.STREAM_CLEAR, { tabId: activeTabId });
+      if (activeTabId !== null) {
+        ctx.call(MSG.STREAM_CLEAR, { tabId: activeTabId }).catch(() => {
+          // Background service worker may have stopped; local buffer is already cleared.
+        });
+      }
       rebuildList();
     }
 

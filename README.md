@@ -19,17 +19,17 @@ The full guides live on the seleniumbase-rs documentation site:
 
 Recordings and conversions stay in the browser until you press Download, Copy, Export, or Push Recorded Steps in the Bridge tab. The value of a password or payment field is never read, so it cannot be recorded; the generated code reads it from an environment variable instead (`RECORDED_PASSWORD`, ...).
 
-The Rust it writes is for seleniumbase-rs 0.18.0. A pure CDP program imports Tokio with
+The Rust it writes is for seleniumbase-rs 0.19.0. A pure CDP program imports Tokio with
 `use seleniumbase_rs::tokio;` and a BaseCase program with `use seleniumbase_rs::{tokio, BaseCase, BrowserConfig};`,
 both before `#[tokio::main]` or `#[tokio::test]`. `Locator::type_text` empties a field before it types, so a
 recorded field is typed with that call alone; the text assertions take the text first; and the Page tab's JSON is
-the `Fingerprint` that 0.18.0 reads (fingerprint API v2). `e2e/` compiles every export against tag `v0.18.0`, and
+the `Fingerprint` that 0.19.0 reads (fingerprint API v2). `e2e/` compiles every export against tag `v0.19.0`, and
 `tests/golden/` holds what its `ActionRecorder` writes for the actions both know.
 
 ### The Page tab: capture, copy, export, import
 
 The Page tab reads what the page's own scripts see and writes it as the JSON of a seleniumbase-rs `Fingerprint`
-(fingerprint API v2, seleniumbase-rs 0.18): one entry per setting, each its value (`"timezone": "Europe/Paris"`,
+(fingerprint API v2, seleniumbase-rs 0.19): one entry per setting, each its value (`"timezone": "Europe/Paris"`,
 `"screen": { "width": 1512, "height": 982 }`). A setting the page cannot tell (the position, the fonts, a proxy,
 the WebRTC addresses) is left out, which seleniumbase-rs reads as "natural". The only word it writes is `"off"`,
 for `client_hints` on a secure page of a browser that has no `navigator.userAgentData` (Firefox, Safari).
@@ -107,10 +107,12 @@ src/
   shared/                no browser APIs except browser/api.ts: selector generation, code generation, the step model
     selectors.ts           generateSelectors(): candidates in order of preference, each with its match count
     steps.ts               the step model, merging typing, masking secrets, sanitising incoming steps
-    codegen/               cdp.ts, basecase.ts, replay.ts (DevTools Recorder JSON, both ways), index.ts
-    converter/             format detection and parsers for Selenium IDE, Playwright, Puppeteer, and Python SeleniumBase
+    codegen/               index.ts (WASM-backed CDP, BaseCase, and DevTools Replay codegen)
+    converter/             index.ts, types.ts (WASM-backed format detection and parsers)
+    selector/              selector-core.js (shared selector helpers mirrored from seleniumbase-rs)
+    wasm/                  loader.ts, converter_wasm.js, converter_wasm_bytes.json
     bridge.ts              endpoint URL / native host validation and bridge configuration types
-    browser/               api.ts, dom.ts, clipboard.ts, pagearena.ts
+    browser/               api.ts, dom.ts, clipboard.ts, pagearena.ts, prefs.ts, streamer.ts
     fingerprint/           fingerprint.ts (API v2 JSON), fingerprint-file.ts (validate & compare), diagnostics.ts, rust-context.ts
     rust.ts                rustStr() and friends: everything recorded goes into Rust through these
     calls.ts, protocol.ts, download.ts, pickview.ts, guards.ts
@@ -180,7 +182,7 @@ reports: Safari has no `sidePanel` and no DevTools Recorder, and may treat optio
 ## Security
 
 No remote code, no `eval` or `new Function` (the build and the tests check the output), a strict extension
-CSP (`script-src 'self'`), no static host permissions, no `content_scripts` in the manifest. Page-derived text
+CSP (`script-src 'self' 'wasm-unsafe-eval'`), no static host permissions, no `content_scripts` in the manifest. Page-derived text
 is only ever put in the DOM as text, and into Rust only through `rustStr`. A content script's messages are
 validated and bounded (`sanitizeStep`) before they are stored.
 

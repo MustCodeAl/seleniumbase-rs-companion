@@ -32,6 +32,88 @@ function isEditable(el: Element): boolean {
   return "isContentEditable" in el && el.isContentEditable === true;
 }
 
+/** The `parentElement` of something that may be a node. */
+function parentOf(node: unknown): unknown {
+  return typeof node === "object" && node !== null && "parentElement" in node ? node.parentElement : null;
+}
+
+/** The element an event node stands for: its parent if it is text, and the host of any shadow root around it. */
+function retarget(node: unknown): Element | null {
+  const start = isElement(node) ? node : parentOf(node);
+  let el: Element | null = isElement(start) ? start : null;
+  while (el) {
+    const root = el.getRootNode();
+    const host: unknown = "host" in root ? root.host : undefined;
+    if (root !== document && isElement(host)) el = host;
+    else break;
+  }
+  return el;
+}
+
+function eventElement(event: Event): Element | null {
+  const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+  return retarget(path[0] ?? event.target);
+}
+
+function isTextEntry(el: Element | null): boolean {
+  if (!el) return false;
+  const tag = el.localName;
+  if (tag === "textarea") return true;
+  if (tag === "input") return TEXT_INPUT_TYPES.has((el.getAttribute("type") || "").toLowerCase());
+  return isEditable(el);
+}
+
+function describe(el: Element): Target {
+  const generated = generateSelectors(el);
+  const field = ["input", "select", "textarea"].includes(el.localName);
+  return {
+    tag: generated.tag,
+    role: generated.role ?? undefined,
+    name: generated.name,
+    text: field ? "" : generated.text,
+    selectors: generated.candidates.filter((c) => c.unique).slice(0, 6),
+  };
+}
+
+function sensitivity(el: Element) {
+  return isSensitiveField({
+    type: el.getAttribute("type") ?? "",
+    autocomplete: el.getAttribute("autocomplete") ?? "",
+    name: el.getAttribute("name") ?? "",
+    id: el.getAttribute("id") ?? "",
+    placeholder: el.getAttribute("placeholder") ?? "",
+    ariaLabel: el.getAttribute("aria-label") ?? "",
+  });
+}
+
+function navigationType(): string {
+  try {
+    // Entries of type "navigation" are PerformanceNavigationTiming.
+    const [entry] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+    return entry?.type ?? "navigate";
+  } catch {
+    return "navigate";
+  }
+}
+
+/** What is typed in `el`, an input or a textarea. */
+function textOf(el: Element): string {
+  return "value" in el && typeof el.value === "string" ? el.value : (el.textContent ?? "");
+}
+
+/** Whether `el` is a control that belongs to a form. */
+function inForm(el: Element): boolean {
+  return "form" in el && Boolean(el.form);
+}
+
+function sendRecorderMessage(type: string, payload: Record<string, unknown>): Promise<unknown> {
+  try {
+    return ext.runtime.sendMessage<Message, unknown>(message(type, payload)).catch(() => null);
+  } catch {
+    return Promise.resolve(null); // the extension was reloaded under this page
+  }
+}
+
 function create(): NonNullable<Window["__sbrsRecorder"]> {
   let enabled = false;
   let settings = { recordScroll: false };
@@ -42,80 +124,8 @@ function create(): NonNullable<Window["__sbrsRecorder"]> {
   let installed = false;
   let implicitSubmitUntil = 0; // Enter in a field was pressed: a submit-button click that follows is its effect
 
-  const send = (type: string, payload: Record<string, unknown>): Promise<unknown> => {
-    try {
-      return ext.runtime.sendMessage<Message, unknown>(message(type, payload)).catch(() => null);
-    } catch {
-      return Promise.resolve(null); // the extension was reloaded under this page
-    }
-  };
-
-  function navigationType(): string {
-    try {
-      // Entries of type "navigation" are PerformanceNavigationTiming.
-      const [entry] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
-      return entry?.type ?? "navigate";
-    } catch {
-      return "navigate";
-    }
-  }
-
-  /** The element an event node stands for: its parent if it is text, and the host of any shadow root around it. */
-  function retarget(node: unknown): Element | null {
-    const start = isElement(node) ? node : parentOf(node);
-    let el: Element | null = isElement(start) ? start : null;
-    while (el) {
-      const root = el.getRootNode();
-      const host: unknown = "host" in root ? root.host : undefined;
-      if (root !== document && isElement(host)) el = host;
-      else break;
-    }
-    return el;
-  }
-
-  /** The `parentElement` of something that may be a node. */
-  function parentOf(node: unknown): unknown {
-    return typeof node === "object" && node !== null && "parentElement" in node ? node.parentElement : null;
-  }
-
-  function eventElement(event: Event): Element | null {
-    const path = typeof event.composedPath === "function" ? event.composedPath() : [];
-    return retarget(path[0] ?? event.target);
-  }
-
-  function isTextEntry(el: Element | null): boolean {
-    if (!el) return false;
-    const tag = el.localName;
-    if (tag === "textarea") return true;
-    if (tag === "input") return TEXT_INPUT_TYPES.has((el.getAttribute("type") || "").toLowerCase());
-    return isEditable(el);
-  }
-
-  function describe(el: Element): Target {
-    const generated = generateSelectors(el);
-    const field = ["input", "select", "textarea"].includes(el.localName);
-    return {
-      tag: generated.tag,
-      role: generated.role ?? undefined,
-      name: generated.name,
-      text: field ? "" : generated.text,
-      selectors: generated.candidates.filter((c) => c.unique).slice(0, 6),
-    };
-  }
-
-  function sensitivity(el: Element) {
-    return isSensitiveField({
-      type: el.getAttribute("type") ?? "",
-      autocomplete: el.getAttribute("autocomplete") ?? "",
-      name: el.getAttribute("name") ?? "",
-      id: el.getAttribute("id") ?? "",
-      placeholder: el.getAttribute("placeholder") ?? "",
-      ariaLabel: el.getAttribute("aria-label") ?? "",
-    });
-  }
-
   function emit(raw: RawStep): void {
-    void send(MSG.RECORDER_STEP, { step: { ...raw, url: location.href } });
+    sendRecorderMessage(MSG.RECORDER_STEP, { step: { ...raw, url: location.href } }).catch(() => {});
   }
 
   function flushTyping(): void {
@@ -133,20 +143,10 @@ function create(): NonNullable<Window["__sbrsRecorder"]> {
     }
   }
 
-  /** What is typed in `el`, an input or a textarea. */
-  function textOf(el: Element): string {
-    return "value" in el && typeof el.value === "string" ? el.value : (el.textContent ?? "");
-  }
-
   function noteTyping(el: Element): void {
     if (pending && pending.el !== el) flushTyping();
     if (pending) clearTimeout(pending.timer);
     pending = { el, timer: setTimeout(flushTyping, TYPING_PAUSE_MS) };
-  }
-
-  /** Whether `el` is a control that belongs to a form. */
-  function inForm(el: Element): boolean {
-    return "form" in el && Boolean(el.form);
   }
 
   function onClick(event: MouseEvent): void {
@@ -299,7 +299,7 @@ function create(): NonNullable<Window["__sbrsRecorder"]> {
   }
 
   async function attach(): Promise<void> {
-    const reply = await send(MSG.RECORDER_HELLO, {
+    const reply = await sendRecorderMessage(MSG.RECORDER_HELLO, {
       url: location.href,
       title: document.title,
       nav: navigationType(),
@@ -325,8 +325,8 @@ function create(): NonNullable<Window["__sbrsRecorder"]> {
 }
 
 if (window.__sbrsRecorder) {
-  void window.__sbrsRecorder.attach();
+  window.__sbrsRecorder.attach().catch(() => {});
 } else {
   window.__sbrsRecorder = create();
-  void window.__sbrsRecorder.attach();
+  window.__sbrsRecorder.attach().catch(() => {});
 }

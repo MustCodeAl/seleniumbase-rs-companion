@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { commentText, envName, fnIdent, rustStr, testIdent } from "../../src/shared/rust.ts";
+import { wasmCommentText, wasmEnvName, wasmFnIdent, wasmRustStr, wasmTestIdent } from "../../src/shared/wasm/loader.ts";
 
 describe("rustStr", () => {
   test("plain text", () => {
@@ -74,5 +75,21 @@ describe("identifiers", () => {
     expect(envName("card number")).toBe("RECORDED_CARD_NUMBER");
     expect(envName("")).toBe("RECORDED_SECRET");
     expect(envName("a;rm -rf")).toBe("RECORDED_A_RM_RF");
+  });
+
+  test("WASM Rust formatters match JS helpers across edge cases", () => {
+    for (const sample of ["hello", "", 'say "hi"', "c:\\temp", "a\nb\r\tc", "nul\0", "\u001b\u202e\ue007", "café 日本語 😀", "a\ud800b"]) {
+      expect(wasmRustStr(sample)).toBe(rustStr(sample));
+    }
+    expect(wasmCommentText("a\nb\r\nc\td\u202ex")).toBe(commentText("a\nb\r\nc\td\u202ex"));
+    for (const name of ["my test", "", "1st", "fn", "gen", "é", "é1"]) {
+      expect(wasmFnIdent(name)).toBe(fnIdent(name));
+    }
+    for (const title of ["Sign in works", "submitButton", "", "2 steps", "match"]) {
+      expect(wasmTestIdent(title, "fallback")).toBe(testIdent(title, "fallback"));
+    }
+    for (const label of ["password", "card number", "", "a;rm -rf"]) {
+      expect(wasmEnvName(label)).toBe(envName(label));
+    }
   });
 });
