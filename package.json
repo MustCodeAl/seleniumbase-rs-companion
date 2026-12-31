@@ -1,10 +1,10 @@
 {
   "name": "seleniumbase-rs-companion",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "Browser extensions, IDE configs, Neovim helper, and Raycast extension for seleniumbase-rs",
-  "license": "MIT",
+  "license": "MIT OR Apache-2.0",
   "scripts": {
     "build": "\"$npm_execpath\" scripts/build.ts",
     "build:e2e": "\"$npm_execpath\" scripts/build.ts --e2e",

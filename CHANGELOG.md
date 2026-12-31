@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-31
+
+### Changed
+
+- **Sync with `seleniumbase-rs` `v0.20.0` & `seleniumbase-rs-stealth` `v0.20.0`**: Updated `e2e/Cargo.toml` pins to `v0.20.0`, added Apache-2.0 alongside MIT (`LICENSE-MIT`, `LICENSE-APACHE`), and added `GEMINI.md`.
+
 ## [0.2.0] - 2026-12-29
 
 ### Added

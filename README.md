@@ -193,6 +193,11 @@ follows the tab you started in, not other tabs. Only Chrome 155 and 156, Edge 15
 `e2e/README.md` for what was and was not exercised in a real browser (the toolbar popup, the permission prompt,
 the side panel and the DevTools Recorder's Export menu were not).
 
-## Licence
+## License
 
-MIT.
+Licensed under either of:
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or <https://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](LICENSE-MIT) or <https://opensource.org/licenses/MIT>)
+
+at your option.

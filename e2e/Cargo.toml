@@ -3,7 +3,7 @@ name = "sbrs-companion-e2e"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.101"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
 description = "Loads the companion extension into a real Chrome through seleniumbase-rs and checks it"
 
@@ -13,13 +13,13 @@ description = "Loads the companion extension into a real Chrome through selenium
 [dependencies]
 # The crate the extension exports tests for. test-util is what the repository's
 # own browser tests use.
-seleniumbase-rs = { version = "0.19.1", git = "https://github.com/MustCodeAl/seleniumbase-rs", tag = "v0.19.1", features = ["test-util"] }
+seleniumbase-rs = { version = "0.20.0", git = "https://github.com/MustCodeAl/seleniumbase-rs", tag = "v0.20.0", features = ["test-util"] }
 serde_json = "1"
 tempfile = "3"
 tokio = { version = "1.53", features = ["macros", "rt-multi-thread", "time", "net", "io-util", "process", "fs", "sync"] }
 
 [dev-dependencies]
-seleniumbase-rs-stealth = { version = "0.19.0", git = "https://github.com/MustCodeAl/seleniumbase-rs-stealth", tag = "v0.19.0", default-features = false }
+seleniumbase-rs-stealth = { version = "0.20.0", git = "https://github.com/MustCodeAl/seleniumbase-rs-stealth", tag = "v0.20.0", default-features = false }
 
 [lints.rust]
 ambiguous_negative_literals = "warn"
