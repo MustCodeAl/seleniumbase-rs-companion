@@ -3,7 +3,7 @@ name = "sbrs-companion-e2e"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.101"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
 description = "Loads the companion extension into a real Chrome through seleniumbase-rs and checks it"
 
