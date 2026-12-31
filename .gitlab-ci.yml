@@ -69,7 +69,7 @@ extension:
     - mise install
   script:
     - mise exec -- bun install --frozen-lockfile
-    - mise run test
+    - mise exec -- bun test --coverage
     - mise run lint
 
 .mbx_install:
