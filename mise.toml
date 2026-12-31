@@ -138,10 +138,6 @@ description = "Analyze latest cargo build --timings HTML and rank slowest/duplic
 dir = "e2e"
 run = "unsloppy timings"
 
-[tasks.tokensave-sync]
-description = "Synchronize the local TokenSave code graph index"
-run = "tokensave sync"
-
 [tasks.gate]
 description = "Unit tests, lint (typecheck, manifest rules, web-ext), e2e lint, and unsloppy-gate"
 run = [
